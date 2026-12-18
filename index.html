@@ -474,6 +474,22 @@ const mesLabel   = (ym)  => { const [y,m]=ym.split("-"); return new Date(+y,+m-1
 const currentYM  = () => todayISO().slice(0,7);
 const addMonthsYM = (ym,offset) => { const [y,m]=ym.split("-").map(Number); const d=new Date(y,m-1+offset,1); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`; };
 const COMISION_CRUZAZUL_TON = 200;
+// Comisión Cruz Azul $/ton configurada en el cliente (si no existe, 200).
+const comisionCruzAzulCliente = (c) => { const v=parseFloat(c?.comision_cruzazul_ton); return Number.isFinite(v)?v:COMISION_CRUZAZUL_TON; };
+// Cálculo de comisión de UN pago de historial_anticipos usando los valores guardados en el pago
+// el día que se registró. Respaldos para pagos viejos sin esos campos (se comportan como antes):
+// precio_ton → precio actual del cliente; comision_ton → 200; comision_socio_ton → valor actual del cliente.
+const calcComisionPago = (a, c) => {
+  const monto=parseFloat(a?.monto)||0;
+  const pPago=parseFloat(a?.precio_ton);
+  const precio=pPago>0?pPago:(parseFloat(c?.precio_ton)||0);
+  const ton=precio>0?monto/precio:0;
+  const cPago=parseFloat(a?.comision_ton);
+  const comisionTon=Number.isFinite(cPago)?cPago:COMISION_CRUZAZUL_TON;
+  const sPago=parseFloat(a?.comision_socio_ton);
+  const socioTon=Number.isFinite(sPago)?sPago:(parseFloat(c?.comision_socio_ton)||0);
+  return {a,monto,precio,ton,comisionTon,comision:ton*comisionTon,socioTon,pagoSocio:ton*socioTon};
+};
 // Canvas (Chart.js) no puede resolver var(--x); hay que leer el valor calculado.
 const cssVar = (name) => getComputedStyle(document.body).getPropertyValue(name).trim();
 const limpiarFolio = (f) => {
@@ -1358,7 +1374,7 @@ function CalendarioHabiles({diasHabiles, onToggle}){
 }
 
 const emptyOV ={id:"",num_ov:"",clienteId:"",serie:"",folio:"",toneladas:0,precio_ton:"",fecha_carga:todayISO(),fecha_entrega:"",status:"ov_asignada",confirm:"por_confirmar",motivo:"",remision_firmada:false,notas:"",tipo:"granel"};
-const emptyCliente = {id:"",nombre:"",nombre_fiscal:"",rfc:"",ciudad:"",precio_ton:"",anticipo:0,telefono:"",socioId:"",comision_socio_ton:0,comisionCruzAzulAparte:false};
+const emptyCliente = {id:"",nombre:"",nombre_fiscal:"",rfc:"",ciudad:"",precio_ton:"",anticipo:0,telefono:"",socioId:"",comision_socio_ton:0,comision_cruzazul_ton:200,comisionCruzAzulAparte:false};
 const emptyNota    = {id:"",texto:"",fecha_vencimiento:todayISO(),prioridad:"media",clienteId:"",num_ov:"",completada:false};
 const emptyProsp   = {id:"",nombre:"",telefono:"",contacto:"",vol_mensual:0,etapa:"contacto",notas:"",fecha_seguimiento:todayISO()};
 const emptyFactura = {id:"",clienteId:"",folio_fiscal:"",fecha:todayISO(),monto_total:"",tipo:"Normal",estatus:"Emitida",pagos_ligados:[],notas:""};
@@ -1862,20 +1878,22 @@ function App() {
     return result;
   },[clientes,facturas]);
 
-  // Comisión: $200/ton "comisionable", donde las toneladas comisionables se derivan del DINERO
-  // que el cliente pagó ese mes (historial_anticipos) entre su precio_ton — no de toneladas entregadas.
+  // Comisión por tonelada "comisionable", donde las toneladas comisionables se derivan del DINERO
+  // que el cliente pagó ese mes (historial_anticipos) — no de toneladas entregadas. Se calcula pago
+  // por pago con el precio y las comisiones guardados en cada pago (ver calcComisionPago).
   const comisionData = useMemo(()=>{
     const rows = clientes
       .map(c=>{
-        const totalAnticipos=(c.historial_anticipos||[])
+        const pagos=(c.historial_anticipos||[])
           .filter(a=>(a.fecha||"").startsWith(comisionMes))
-          .reduce((s,a)=>s+(parseFloat(a.monto)||0),0);
-        const precioTon=parseFloat(c.precio_ton)||0;
-        const tonComisionables=precioTon>0?totalAnticipos/precioTon:0;
-        const comisionTotal=tonComisionables*COMISION_CRUZAZUL_TON;
+          .sort((a,b)=>(a.fecha||"").localeCompare(b.fecha||""))
+          .map(a=>calcComisionPago(a,c));
+        const totalAnticipos=pagos.reduce((s,p)=>s+p.monto,0);
+        const tonComisionables=pagos.reduce((s,p)=>s+p.ton,0);
+        const comisionTotal=pagos.reduce((s,p)=>s+p.comision,0);
         const socio=c.socioId?(socios.find(s=>s.id===c.socioId)||null):null;
-        const pagoSocio=socio?tonComisionables*(parseFloat(c.comision_socio_ton)||0):0;
-        return {cliente:c,totalAnticipos,tonComisionables,comisionTotal,socio,pagoSocio,neto:comisionTotal-pagoSocio};
+        const pagoSocio=socio?pagos.reduce((s,p)=>s+p.pagoSocio,0):0;
+        return {cliente:c,pagos,totalAnticipos,tonComisionables,comisionTotal,socio,pagoSocio,neto:comisionTotal-pagoSocio};
       })
       .filter(r=>r.totalAnticipos>0)
       .sort((a,b)=>a.cliente.nombre.localeCompare(b.cliente.nombre,"es"));
@@ -2942,7 +2960,7 @@ function App() {
   };
   const saveCliente = async ()=>{
     const id=cliForm.id||`CLI-${Date.now()}`;
-    const nc={...cliForm,id,precio_ton:parseFloat(cliForm.precio_ton)||0,anticipo:parseFloat(cliForm.anticipo)||0,socioId:cliForm.socioId||"",comision_socio_ton:parseFloat(cliForm.comision_socio_ton)||0,comisionCruzAzulAparte:!!cliForm.comisionCruzAzulAparte};
+    const nc={...cliForm,id,precio_ton:parseFloat(cliForm.precio_ton)||0,anticipo:parseFloat(cliForm.anticipo)||0,socioId:cliForm.socioId||"",comision_socio_ton:parseFloat(cliForm.comision_socio_ton)||0,comision_cruzazul_ton:comisionCruzAzulCliente(cliForm),comisionCruzAzulAparte:!!cliForm.comisionCruzAzulAparte};
     const prevClientes=clientes;
     setClientes(prev=>prev.find(c=>c.id===id)?prev.map(c=>c.id===id?nc:c):[...prev,nc]);
     const ok=await runSave(()=>saveToDb("clientes",id,nc), ()=>setClientes(prevClientes));
@@ -2951,7 +2969,12 @@ function App() {
   };
   const addAnticipo = async (id,monto,fecha)=>{
     const c=clientes.find(x=>x.id===id); if(!c) return;
-    const historial=[...(c.historial_anticipos||[]),{id:Date.now().toString(),fecha,monto,estatus_factura:"pendiente"}];
+    // Congela en el pago el precio y las comisiones vigentes hoy (para el cálculo de comisiones).
+    const pago={id:Date.now().toString(),fecha,monto,estatus_factura:"pendiente",
+      precio_ton:parseFloat(c.precio_ton)||0,
+      comision_ton:comisionCruzAzulCliente(c),
+      ...(c.socioId?{comision_socio_ton:parseFloat(c.comision_socio_ton)||0}:{})};
+    const historial=[...(c.historial_anticipos||[]),pago];
     const updated={...c,anticipo:(parseFloat(c.anticipo)||0)+monto,historial_anticipos:historial};
     const prevClientes=clientes;
     setClientes(prev=>prev.map(x=>x.id===id?updated:x));
@@ -3115,15 +3138,8 @@ function App() {
     const body=[];
     filas.forEach(r=>{
       body.push([{content:r.cliente.nombre,colSpan:3,styles:{fontStyle:"bold",fillColor:[226,232,240],textColor:[30,41,59]}}]);
-      const precioTon=parseFloat(r.cliente.precio_ton)||0;
-      const comisionTon=parseFloat(r.cliente.comision_socio_ton)||0;
-      const pagosMes=(r.cliente.historial_anticipos||[])
-        .filter(a=>(a.fecha||"").startsWith(mes))
-        .sort((a,b)=>(a.fecha||"").localeCompare(b.fecha||""));
-      pagosMes.forEach(a=>{
-        const monto=parseFloat(a.monto)||0;
-        const comisionPago=precioTon>0?(monto/precioTon)*comisionTon:0;
-        body.push([a.fecha||"—",fmt(monto),fmt(comisionPago)]);
+      r.pagos.forEach(p=>{
+        body.push([p.a.fecha||"—",fmt(p.monto),fmt(p.pagoSocio)]);
       });
       body.push([
         {content:"Subtotal",colSpan:2,styles:{halign:"right",fontStyle:"bold"}},
@@ -3159,12 +3175,14 @@ function App() {
     const mesLbl=mesLabel(mes); const mesLblCap=mesLbl.charAt(0).toUpperCase()+mesLbl.slice(1);
 
     // Pagos del mes por cliente (solo el monto, ordenados por fecha) — una columna por cliente.
-    const pagosPorCliente=filas.map(r=>
-      (r.cliente.historial_anticipos||[])
-        .filter(a=>(a.fecha||"").startsWith(mes))
-        .sort((a,b)=>(a.fecha||"").localeCompare(b.fecha||""))
-        .map(a=>parseFloat(a.monto)||0)
-    );
+    const pagosPorCliente=filas.map(r=>r.pagos.map(p=>p.monto));
+    // PRECIO/TON: si todos los pagos del mes tienen el mismo precio, ese; si no, promedio ponderado por toneladas.
+    const precioColumna=(r)=>{
+      const precios=[...new Set(r.pagos.map(p=>p.precio))];
+      if(precios.length===1) return precios[0];
+      const ton=r.pagos.reduce((s,p)=>s+p.ton,0);
+      return ton>0?r.pagos.reduce((s,p)=>s+p.precio*p.ton,0)/ton:0;
+    };
     const maxPagos=pagosPorCliente.reduce((m,p)=>Math.max(m,p.length),0);
 
     // Tamaño de fuente compacto según el número de clientes, para que la tabla
@@ -3191,7 +3209,7 @@ function App() {
       ...filas.map(r=>({content:fmt(r.totalAnticipos),styles:{fontStyle:"bold",...separador}})),
     ]);
     body.push(["TONELADAS", ...filas.map(r=>fmtT(r.tonComisionables))]);
-    body.push(["PRECIO/TON", ...filas.map(r=>fmt(parseFloat(r.cliente.precio_ton)||0))]);
+    body.push(["PRECIO/TON", ...filas.map(r=>fmt(precioColumna(r)))]);
     body.push([
       {content:"COMISIÓN",styles:{fontStyle:"bold",textColor:[16,150,105]}},
       ...filas.map(r=>({content:fmt(r.comisionTotal),styles:{fontStyle:"bold",textColor:[16,150,105]}})),
@@ -5886,6 +5904,12 @@ function App() {
               <div style={{marginBottom:12}}>
                 <label style={{fontSize:11,color:"var(--text-tertiary)",display:"block",marginBottom:3}}>Comisión del socio ($/ton)</label>
                 <input type="number" step="1" value={cliForm.comision_socio_ton} onChange={e=>setCliForm(f=>({...f,comision_socio_ton:e.target.value}))} style={inS} placeholder="0"/>
+              </div>
+            )}
+            {isAdmin&&(
+              <div style={{marginBottom:12}}>
+                <label style={{fontSize:11,color:"var(--text-tertiary)",display:"block",marginBottom:3}}>Comisión Cruz Azul por tonelada ($)</label>
+                <input type="number" step="1" value={cliForm.comision_cruzazul_ton??COMISION_CRUZAZUL_TON} onChange={e=>setCliForm(f=>({...f,comision_cruzazul_ton:e.target.value}))} style={inS} placeholder="200"/>
               </div>
             )}
             <div style={{marginBottom:12}}>
