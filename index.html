@@ -478,9 +478,9 @@ const COMISION_CRUZAZUL_TON = 200;
 const cssVar = (name) => getComputedStyle(document.body).getPropertyValue(name).trim();
 const limpiarFolio = (f) => {
   if (!f) return "";
-  return f.trim().toUpperCase().replace(/^(AG|PU|BQ)-(AG|PU|BQ)-/, "$1-");
+  return f.trim().toUpperCase().replace(/^(AG|PU|BQ|HG)-(AG|PU|BQ|HG)-/, "$1-");
 };
-const FOLIO_PREFIJO_RE = /^(AG|PU|BQ)-/i;
+const FOLIO_PREFIJO_RE = /^(AG|PU|BQ|HG)-/i;
 // Evita duplicar el prefijo de planta cuando folio ya lo trae (ej. serie "AG" + folio "AG-479646" → "AG-479646", no "AG-AG-479646")
 const serieFolio = (serie, folio, folioVacio) => {
   const s = (serie || "").trim();
@@ -491,16 +491,16 @@ const serieFolio = (serie, folio, folioVacio) => {
 };
 
 /* planta por serie */
-const PLANTAS = {PU:"Puebla",AG:"Aguascalientes",BQ:"Bodega Querétaro"};
+const PLANTAS = {PU:"Puebla",AG:"Aguascalientes",HG:"Hidalgo",BQ:"Bodega Querétaro"};
 const plantaDeSerie = (serie) => {
   if(!serie) return "Sin planta";
   const prefix = serie.toUpperCase();
   for (const key of Object.keys(PLANTAS)) { if(prefix.startsWith(key)) return PLANTAS[key]; }
   return "Otra";
 };
-const plantaColor = {Puebla:"#7c3aed",Aguascalientes:"#0891b2","Bodega Querétaro":"#15803d","Sin planta":"var(--text-sec)",Otra:"var(--text-tertiary)"};
-const plantaBg    = {Puebla:"#7c3aed22",Aguascalientes:"#0891b222","Bodega Querétaro":"#15803d22","Sin planta":"#64748b22",Otra:"#64748b22"};
-const GRANEL_CONFIG = [{label:"Puebla",color:"#7c3aed"},{label:"Aguascalientes",color:"#0891b2"}];
+const plantaColor = {Puebla:"#7c3aed",Aguascalientes:"#0891b2",Hidalgo:"#ea580c","Bodega Querétaro":"#15803d","Sin planta":"var(--text-sec)",Otra:"var(--text-tertiary)"};
+const plantaBg    = {Puebla:"#7c3aed22",Aguascalientes:"#0891b222",Hidalgo:"#ea580c22","Bodega Querétaro":"#15803d22","Sin planta":"#64748b22",Otra:"#64748b22"};
+const GRANEL_CONFIG = [{label:"Puebla",color:"#7c3aed"},{label:"Aguascalientes",color:"#0891b2"},{label:"Hidalgo",color:"#ea580c"}];
 const SACO_CONFIG   = [{label:"Bodega Querétaro",color:"#4ade80"}];
 
 /* ---- días hábiles México ---- */
@@ -558,8 +558,8 @@ const CONFIRM = {
 };
 const MOTIVOS = ["Sin dotación en planta","Contratiempo del cliente","Contratiempo de la fletera","Otro"];
 // Prompt único para leer remisiones con IA (usado por el lector de OV, la nueva OV desde remisión y Google Drive).
-const PROMPT_REMISION = "Extrae los siguientes datos de esta remisión de cemento Cruz Azul: Número de remisión (formato: AG-XXXXXX, PU-XXXXXX o BQ-XXXXXX), Número de OV (Orden de Venta) — el número de OV en la remisión puede aparecer en formato como 'SG-2292690-1.000' o con espacios como 'SG - 2366941 - 1.000'; extrae ÚNICAMENTE el número central (los dígitos entre el primer y segundo guión, ignorando espacios), SIN el prefijo 'SG' ni el sufijo '- 1.000' (ej. de 'SG - 2366941 - 1.000' extraer '2366941'), Fecha de remisión, Peso neto en toneladas. Para determinar el peso neto: (1) Remisiones de Puebla (PU): el peso neto aparece en el ticket de pesaje integrado como 'NETO=XXXXX' (en kilogramos) — dividir entre 1000 para obtener toneladas. (2) Remisiones de Aguascalientes (AG): el peso neto aparece como 'PESO NETO: XX,XXX kg' en el reverso — dividir entre 1000. (3) SIEMPRE usar el peso neto real de báscula; NUNCA usar el peso nominal de 36.000 que aparece en el campo TONELADAS del documento. Responde SOLO en JSON con los campos: numeroRemision, numeroOV, fecha, pesoNeto";
-const PROMPT_REMISION_DOBLE = "Se te envían dos imágenes de la misma remisión de Cruz Azul. Identifica cuál es el FRENTE (tiene logo Cruz Azul, datos del cliente, número de OV) y cuál es el REVERSO (ticket de báscula con FOLIO, PESO BRUTO, PESO TARA, PESO NETO). Extrae el número de remisión que aparece en ambas. El peso neto viene del REVERSO (ticket de báscula). Para determinar el peso neto: (1) Remisiones de Puebla (PU): el peso neto aparece en el ticket de pesaje como 'NETO=XXXXX' (en kilogramos) — dividir entre 1000 para obtener toneladas. (2) Remisiones de Aguascalientes (AG): el peso neto aparece como 'PESO NETO: XX,XXX kg' en el reverso — dividir entre 1000. (3) SIEMPRE usar el peso neto real de báscula; NUNCA usar el peso nominal de 36.000 del campo TONELADAS. Responde SOLO en JSON con los campos: numeroRemision, numeroOV, fecha, pesoNeto, imagenFrente (1 o 2), imagenReverso (1 o 2). IMPORTANTE: Responde ÚNICAMENTE con el JSON, sin texto adicional, sin explicaciones, sin la palabra 'Analizando'";
+const PROMPT_REMISION = "Extrae los siguientes datos de esta remisión de cemento Cruz Azul: Número de remisión (formato: AG-XXXXXX, PU-XXXXXX, HG-XXXXXX o BQ-XXXXXX), Número de OV (Orden de Venta) — el número de OV en la remisión puede aparecer en formato como 'SG-2292690-1.000' o con espacios como 'SG - 2366941 - 1.000'; extrae ÚNICAMENTE el número central (los dígitos entre el primer y segundo guión, ignorando espacios), SIN el prefijo 'SG' ni el sufijo '- 1.000' (ej. de 'SG - 2366941 - 1.000' extraer '2366941'), Fecha de remisión, Peso neto en toneladas. Para determinar el peso neto: (1) Remisiones de Puebla (PU): el peso neto aparece en el ticket de pesaje integrado como 'NETO=XXXXX' (en kilogramos) — dividir entre 1000 para obtener toneladas. (2) Remisiones de Aguascalientes (AG): el peso neto aparece como 'PESO NETO: XX,XXX kg' en el reverso — dividir entre 1000. (3) Remisiones de Hidalgo (HG) u otras: buscar el peso neto de báscula (PESO NETO o NETO) en kilogramos y dividir entre 1000. (4) SIEMPRE usar el peso neto real de báscula; NUNCA usar el peso nominal de 36.000 que aparece en el campo TONELADAS del documento. Responde SOLO en JSON con los campos: numeroRemision, numeroOV, fecha, pesoNeto";
+const PROMPT_REMISION_DOBLE = "Se te envían dos imágenes de la misma remisión de Cruz Azul. Identifica cuál es el FRENTE (tiene logo Cruz Azul, datos del cliente, número de OV) y cuál es el REVERSO (ticket de báscula con FOLIO, PESO BRUTO, PESO TARA, PESO NETO). Extrae el número de remisión que aparece en ambas. El peso neto viene del REVERSO (ticket de báscula). Para determinar el peso neto: (1) Remisiones de Puebla (PU): el peso neto aparece en el ticket de pesaje como 'NETO=XXXXX' (en kilogramos) — dividir entre 1000 para obtener toneladas. (2) Remisiones de Aguascalientes (AG): el peso neto aparece como 'PESO NETO: XX,XXX kg' en el reverso — dividir entre 1000. (3) Remisiones de Hidalgo (HG) u otras: buscar el peso neto de báscula (PESO NETO o NETO) en kilogramos y dividir entre 1000. (4) SIEMPRE usar el peso neto real de báscula; NUNCA usar el peso nominal de 36.000 del campo TONELADAS. Responde SOLO en JSON con los campos: numeroRemision, numeroOV, fecha, pesoNeto, imagenFrente (1 o 2), imagenReverso (1 o 2). IMPORTANTE: Responde ÚNICAMENTE con el JSON, sin texto adicional, sin explicaciones, sin la palabra 'Analizando'";
 const PROMPT_TRANSFERENCIA = "Lee este comprobante de transferencia bancaria SPEI. Extrae: monto (solo número sin comas ni $), fecha (YYYY-MM-DD), referencia o clave de rastreo, nombre del ordenante. Responde SOLO en JSON: {\"monto\", \"fecha\", \"referencia\", \"ordenante\"}. IMPORTANTE: Responde ÚNICAMENTE con JSON válido, sin texto adicional ni explicaciones.";
 const PROMPT_FACTURA_GD = "Lee esta factura electrónica (CFDI). Extrae: folio fiscal (UUID), folio, fecha (YYYY-MM-DD), monto total con IVA, RFC receptor, nombre receptor. Responde SOLO en JSON: {\"folioFiscal\", \"folio\", \"fecha\", \"monto\", \"rfcReceptor\", \"nombreReceptor\"}";
 const PRIORIDAD = {
@@ -964,17 +964,17 @@ function GraficaComparativoMes({comparativo,tema}){
     if(!canvasRef.current||!window.Chart||!comparativo) return;
     if(chartRef.current){chartRef.current.destroy();chartRef.current=null;}
     const textSec=cssVar("--text-sec"), border=cssVar("--border");
-    const {curYM,prevYM,antYM,puActual,agActual,puPrevio,agPrevio,puAnte,agAnte,totalActual,totalPrevio,totalAnte,prevCutoff,antCutoff}=comparativo;
+    const {curYM,prevYM,antYM,puActual,agActual,hgActual,puPrevio,agPrevio,hgPrevio,puAnte,agAnte,hgAnte,totalActual,totalPrevio,totalAnte,prevCutoff,antCutoff}=comparativo;
     const prevDay=parseInt((prevCutoff||"").slice(8)||"0");
     const antDay=parseInt((antCutoff||"").slice(8)||"0");
     chartRef.current=new window.Chart(canvasRef.current,{
       type:"bar",
       data:{
-        labels:["Puebla","Aguascalientes","Total Granel"],
+        labels:["Puebla","Aguascalientes","Hidalgo","Total Granel"],
         datasets:[
-          {label:`${mesLabel(antYM)} (día ${antDay})`,data:[puAnte,agAnte,totalAnte],backgroundColor:"#059669",borderRadius:6,borderSkipped:false},
-          {label:`${mesLabel(prevYM)} (día ${prevDay})`,data:[puPrevio,agPrevio,totalPrevio],backgroundColor:border,borderRadius:6,borderSkipped:false},
-          {label:mesLabel(curYM),data:[puActual,agActual,totalActual],backgroundColor:"#10B981",borderRadius:6,borderSkipped:false},
+          {label:`${mesLabel(antYM)} (día ${antDay})`,data:[puAnte,agAnte,hgAnte||0,totalAnte],backgroundColor:"#059669",borderRadius:6,borderSkipped:false},
+          {label:`${mesLabel(prevYM)} (día ${prevDay})`,data:[puPrevio,agPrevio,hgPrevio||0,totalPrevio],backgroundColor:border,borderRadius:6,borderSkipped:false},
+          {label:mesLabel(curYM),data:[puActual,agActual,hgActual||0,totalActual],backgroundColor:"#10B981",borderRadius:6,borderSkipped:false},
         ],
       },
       options:{
@@ -1396,7 +1396,7 @@ const gdGroupFiles = (files) => {
     const base=(f.name||"").replace(/\.[^/.]+$/,"");
     const hasPrefix=FOLIO_PREFIJO_RE.test(base);
     if(hasPrefix){
-      // Cualquier tipo con prefijo AG-/PU-/BQ-: agrupar por folio base, emparejando -1/-2
+      // Cualquier tipo con prefijo AG-/PU-/BQ-/HG-: agrupar por folio base, emparejando -1/-2
       // o el sufijo " (1)"/" (2)" que Google Drive agrega a nombres duplicados (ej. "PU-866096 (1).jpeg").
       const mDash=base.match(/^(.+)-([12])$/i);
       const mParen=base.match(/^(.+) \(([12])\)$/);
@@ -1573,7 +1573,7 @@ function App() {
   const [gdFactResults,setGdFactResults]         = useState([]);
   const [gdPendingFacturaFile,setGdPendingFacturaFile] = useState(null);
   const [chartStep,setChartStep]                 = useState("idle"); // idle|loading|confirm|creating|success|error
-  const [chartPlanta,setChartPlanta]             = useState(""); // "" | "PU" | "AG"
+  const [chartPlanta,setChartPlanta]             = useState(""); // "" | "PU" | "AG" | "HG"
   const [chartFile,setChartFile]                 = useState(null);
   const [chartPreviewUrl,setChartPreviewUrl]     = useState(null);
   const [chartRows,setChartRows]                 = useState([]);
@@ -1986,7 +1986,7 @@ function App() {
     const today=new Date();
     const meses=Array.from({length:6},(_,i)=>{const d=new Date(today.getFullYear(),today.getMonth()-5+i,1);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`;});
     const data={};
-    ["Puebla","Aguascalientes","Bodega Querétaro"].forEach(planta=>{
+    ["Puebla","Aguascalientes","Hidalgo","Bodega Querétaro"].forEach(planta=>{
       data[planta]=meses.map(ym=>ovs.filter(p=>(p.fecha_carga||"").startsWith(ym)&&plantaDeSerie(p.serie)===planta&&p.status!=="ov_asignada"&&p.status!=="fletera_planta").reduce((s,p)=>s+(parseFloat(p.toneladas)||0),0));
     });
     return {meses,data};
@@ -2020,8 +2020,8 @@ function App() {
   const acumuladoAnual = useMemo(()=>{
     const yr=new Date().getFullYear().toString();
     const calc=planta=>ovs.filter(p=>(p.fecha_carga||"").startsWith(yr)&&plantaDeSerie(p.serie)===planta&&p.status!=="ov_asignada"&&p.status!=="fletera_planta").reduce((s,p)=>s+(parseFloat(p.toneladas)||0),0);
-    const pu=calc("Puebla"), ag=calc("Aguascalientes"), bq=calc("Bodega Querétaro");
-    return {Puebla:pu,Aguascalientes:ag,"Bodega Querétaro":bq,totalGranel:pu+ag,totalSaco:bq,total:pu+ag+bq};
+    const pu=calc("Puebla"), ag=calc("Aguascalientes"), hg=calc("Hidalgo"), bq=calc("Bodega Querétaro");
+    return {Puebla:pu,Aguascalientes:ag,Hidalgo:hg,"Bodega Querétaro":bq,totalGranel:pu+ag+hg,totalSaco:bq,total:pu+ag+hg+bq};
   },[ovs]);
 
   /* comparativo últimos 3 meses al mismo día hábil */
@@ -2036,10 +2036,10 @@ function App() {
     const prevCutoff=findCutoffHabil(prevYM,diasActual,diasHabiles);
     const antCutoff=findCutoffHabil(antYM,diasActual,diasHabiles);
     const calcT=(planta,ym,cutoff)=>ovs.filter(p=>(p.fecha_carga||"").startsWith(ym)&&(p.fecha_carga||"")<=cutoff&&plantaDeSerie(p.serie)===planta&&p.status!=="ov_asignada"&&p.status!=="fletera_planta").reduce((s,p)=>s+(parseFloat(p.toneladas)||0),0);
-    const puA=calcT("Puebla",curYM,today),  agA=calcT("Aguascalientes",curYM,today);
-    const puP=calcT("Puebla",prevYM,prevCutoff), agP=calcT("Aguascalientes",prevYM,prevCutoff);
-    const puN=calcT("Puebla",antYM,antCutoff),  agN=calcT("Aguascalientes",antYM,antCutoff);
-    return {curYM,prevYM,antYM,puActual:puA,agActual:agA,totalActual:puA+agA,puPrevio:puP,agPrevio:agP,totalPrevio:puP+agP,puAnte:puN,agAnte:agN,totalAnte:puN+agN,diasActual,prevCutoff,antCutoff};
+    const puA=calcT("Puebla",curYM,today),  agA=calcT("Aguascalientes",curYM,today),  hgA=calcT("Hidalgo",curYM,today);
+    const puP=calcT("Puebla",prevYM,prevCutoff), agP=calcT("Aguascalientes",prevYM,prevCutoff), hgP=calcT("Hidalgo",prevYM,prevCutoff);
+    const puN=calcT("Puebla",antYM,antCutoff),  agN=calcT("Aguascalientes",antYM,antCutoff),  hgN=calcT("Hidalgo",antYM,antCutoff);
+    return {curYM,prevYM,antYM,puActual:puA,agActual:agA,hgActual:hgA,totalActual:puA+agA+hgA,puPrevio:puP,agPrevio:agP,hgPrevio:hgP,totalPrevio:puP+agP+hgP,puAnte:puN,agAnte:agN,hgAnte:hgN,totalAnte:puN+agN+hgN,diasActual,prevCutoff,antCutoff};
   },[ovs,diasHabiles]);
 
   /* días hábiles en el período del reporte */
@@ -2544,7 +2544,7 @@ function App() {
     const updated=await r.json();
     return {renamed:true,file:{...file,name:updated.name||newName}};
   };
-  // Intenta leer el folio (AG-/PU-/BQ-XXXXXX) del contenido de una imagen suelta sin
+  // Intenta leer el folio (AG-/PU-/BQ-/HG-XXXXXX) del contenido de una imagen suelta sin
   // prefijo en el nombre. Se usa antes de agrupar, para poder emparejar por folio real
   // en vez de por adyacencia de nombre (que nunca funcionaba para fotos con nombre genérico).
   const gdLeerFolioSuelto=async(file,token)=>{
@@ -2557,7 +2557,7 @@ function App() {
       const cleaned=raw.replace(/```json\n?/g,"").replace(/```\n?/g,"").trim();
       let data=null;
       try{ data=JSON.parse(cleaned); }catch{
-        const m=raw.match(/[AP][GU]-\d+/i);
+        const m=raw.match(/(?:AG|PU|BQ|HG)-\d+/i);
         if(m) data={numeroRemision:m[0]};
       }
       const folio=(data?.numeroRemision||"").trim();
@@ -3328,7 +3328,7 @@ function App() {
       const brd={top:thin,bottom:thin,left:thin,right:thin};
       const ALTGRAY="F8FAFC", SUBHEAD="EEF2FF";
       const N=10;
-      const PLANTAS_REPORTE=[{planta:"Puebla",hex:"4C1D95"},{planta:"Aguascalientes",hex:"0369A1"}];
+      const PLANTAS_REPORTE=[{planta:"Puebla",hex:"4C1D95"},{planta:"Aguascalientes",hex:"0369A1"},{planta:"Hidalgo",hex:"C2410C"}];
 
       for(const {planta,hex} of PLANTAS_REPORTE){
         const remisiones=base
@@ -3596,56 +3596,58 @@ function App() {
     const thin={style:"thin",color:{argb:"FFD1D5DB"}};
     const brd={top:thin,bottom:thin,left:thin,right:thin};
     const NAVY="1E3A5F", ALTGRAY="F8FAFC";
-    const plantaHeaderHex={"Puebla":"4C1D95","Aguascalientes":"0369A1","Bodega Querétaro":"15803D"};
-    const PU_HEX="7C3AED", AG_HEX="0891B2", TOT_HEX="059669", TIT_HEX="1E3A5F";
+    const plantaHeaderHex={"Puebla":"4C1D95","Aguascalientes":"0369A1","Hidalgo":"C2410C","Bodega Querétaro":"15803D"};
+    const PU_HEX="7C3AED", AG_HEX="0891B2", HG_HEX="EA580C", TOT_HEX="059669", TIT_HEX="1E3A5F";
 
     // ── HOJA RESUMEN GRANEL (primera hoja) ──
     {
-      const puE=reportePlanta.find(r=>r.planta==="Puebla");
-      const agE=reportePlanta.find(r=>r.planta==="Aguascalientes");
-      const puTon=puE?.total_ton||0, agTon=agE?.total_ton||0;
-      const puRem=puE?.remisiones?.length||0, agRem=agE?.remisiones?.length||0;
-      const totalTon=puTon+agTon, totalRem=puRem+agRem;
-      const puAvg=puRem>0?puTon/puRem:0, agAvg=agRem>0?agTon/agRem:0, totalAvg=totalRem>0?totalTon/totalRem:0;
-      const puDia=diasHabilesEnPeriodo>0?puTon/diasHabilesEnPeriodo:0;
-      const agDia=diasHabilesEnPeriodo>0?agTon/diasHabilesEnPeriodo:0;
+      const GR=[
+        {nombre:"Puebla",hex:PU_HEX},
+        {nombre:"Aguascalientes",hex:AG_HEX},
+        {nombre:"Hidalgo",hex:HG_HEX},
+      ].map(g=>{
+        const e=reportePlanta.find(r=>r.planta===g.nombre);
+        const ton=e?.total_ton||0, rem=e?.remisiones?.length||0;
+        return {...g,ton,rem,avg:rem>0?ton/rem:0,dia:diasHabilesEnPeriodo>0?ton/diasHabilesEnPeriodo:0};
+      });
+      const totalTon=GR.reduce((s,g)=>s+g.ton,0), totalRem=GR.reduce((s,g)=>s+g.rem,0);
+      const totalAvg=totalRem>0?totalTon/totalRem:0;
       const totalDia=diasHabilesEnPeriodo>0?totalTon/diasHabilesEnPeriodo:0;
-      const puPct=totalTon>0?Math.round(puTon/totalTon*100):0;
-      const agPct=100-puPct;
+      const NC=GR.length+2;
 
       const wsR=wb.addWorksheet("Resumen Granel");
-      wsR.columns=[{width:32},{width:20},{width:20},{width:20}];
+      wsR.columns=[{width:32},...GR.map(()=>({width:20})),{width:20}];
 
       // Título
       let rr=wsR.addRow([`RESUMEN GRANEL  ·  ${periodoLabel().toUpperCase()}  ·  ${todayISO()}`]);
-      wsR.mergeCells(rr.number,1,rr.number,4); rr.height=36;
+      wsR.mergeCells(rr.number,1,rr.number,NC); rr.height=36;
       Object.assign(rr.getCell(1),{font:fw("FFFFFF",14,true),fill:fill(TIT_HEX),alignment:mid});
 
       wsR.addRow([]).height=8;
 
       // Cabeceras de columna
-      rr=wsR.addRow(["MÉTRICA","PUEBLA","AGUASCALIENTES","TOTAL PU + AG"]); rr.height=26;
-      [[1,"D1D5DB"],[2,PU_HEX],[3,AG_HEX],[4,TOT_HEX]].forEach(([c,hex])=>{
+      rr=wsR.addRow(["MÉTRICA",...GR.map(g=>g.nombre.toUpperCase()),"TOTAL GRANEL"]); rr.height=26;
+      [[1,"D1D5DB"],...GR.map((g,i)=>[i+2,g.hex]),[NC,TOT_HEX]].forEach(([c,hex])=>{
         Object.assign(rr.getCell(c),{font:fw("FFFFFF",11,true),fill:fill(hex),alignment:{...mid,wrapText:false},border:brd});
       });
       rr.getCell(1).font={...fw("374151",11,true)};
 
       // Filas de métricas
       const metricRows=[
-        ["Toneladas totales",puTon,agTon,totalTon,"#,##0.00"],
-        ["Número de remisiones",puRem,agRem,totalRem,"0"],
-        ["Peso prom. por remisión (ton)",puAvg,agAvg,totalAvg,"#,##0.00"],
+        ["Toneladas totales",...GR.map(g=>g.ton),totalTon,"#,##0.00"],
+        ["Número de remisiones",...GR.map(g=>g.rem),totalRem,"0"],
+        ["Peso prom. por remisión (ton)",...GR.map(g=>g.avg),totalAvg,"#,##0.00"],
       ];
-      if(diasHabilesEnPeriodo>0) metricRows.push(["Ton / día hábil",puDia,agDia,totalDia,"#,##0.00"]);
+      if(diasHabilesEnPeriodo>0) metricRows.push(["Ton / día hábil",...GR.map(g=>g.dia),totalDia,"#,##0.00"]);
 
       metricRows.forEach((row,i)=>{
-        const [label,v1,v2,v3,fmt2]=row;
-        rr=wsR.addRow([label,v1,v2,v3]); rr.height=22;
+        const fmt2=row[row.length-1];
+        rr=wsR.addRow(row.slice(0,-1)); rr.height=22;
         const bg=i%2===0?"FFFFFF":"F5F3FF";
         rr.getCell(1).font={bold:true,color:{argb:"FF374151"},size:10};
         rr.getCell(1).fill=fill(bg); rr.getCell(1).border=brd;
         rr.getCell(1).alignment={vertical:"middle"};
-        for(let c=2;c<=4;c++){
+        for(let c=2;c<=NC;c++){
           rr.getCell(c).numFmt=fmt2; rr.getCell(c).border=brd;
           rr.getCell(c).alignment={horizontal:"right",vertical:"middle"};
           rr.getCell(c).fill=fill(bg);
@@ -3655,13 +3657,13 @@ function App() {
       // Separador y sección de proporción
       wsR.addRow([]).height=10;
       if(totalTon>0){
-        rr=wsR.addRow(["PROPORCIÓN ENTRE PLANTAS","","",""]); rr.height=22;
-        wsR.mergeCells(rr.number,1,rr.number,4);
+        rr=wsR.addRow(["PROPORCIÓN ENTRE PLANTAS"]); rr.height=22;
+        wsR.mergeCells(rr.number,1,rr.number,NC);
         Object.assign(rr.getCell(1),{font:fw("FFFFFF",10,true),fill:fill(TIT_HEX),alignment:mid,border:brd});
 
-        [[`Puebla`,puPct,puTon,PU_HEX],[`Aguascalientes`,agPct,agTon,AG_HEX]].forEach(([nombre,pct,ton,hex])=>{
-          rr=wsR.addRow([nombre,pct/100,`${fmtT(ton)} ton`,""]); rr.height=20;
-          wsR.mergeCells(rr.number,3,rr.number,4);
+        GR.forEach(({nombre,ton,hex})=>{
+          rr=wsR.addRow([nombre,ton/totalTon,`${fmtT(ton)} ton`]); rr.height=20;
+          wsR.mergeCells(rr.number,3,rr.number,NC);
           Object.assign(rr.getCell(1),{font:{bold:true,color:{argb:"FF"+hex},size:10},fill:fill("FFFFFF"),border:brd,alignment:{vertical:"middle"}});
           Object.assign(rr.getCell(2),{numFmt:"0%",font:{bold:true,color:{argb:"FF"+hex},size:12},fill:fill("FFFFFF"),border:brd,alignment:{horizontal:"center",vertical:"middle"}});
           Object.assign(rr.getCell(3),{font:{size:10,color:{argb:"FF374151"}},fill:fill("FFFFFF"),border:brd,alignment:{horizontal:"right",vertical:"middle"}});
@@ -3807,7 +3809,7 @@ function App() {
     window.open(`https://wa.me/?text=${encodeURIComponent(t)}`,"_blank");
   };
 
-  const PLANTA_LABELS_PROG = {PU:"PUEBLA",AG:"AGUASCALIENTES",BQ:"BODEGA QUERÉTARO"};
+  const PLANTA_LABELS_PROG = {PU:"PUEBLA",AG:"AGUASCALIENTES",HG:"HIDALGO",BQ:"BODEGA QUERÉTARO"};
   const generarMensajeProg = ()=>{
     const byPlanta={};
     const ordenPlanta=[];
@@ -4031,6 +4033,7 @@ function App() {
                       <option value="">🏭 Todas las plantas</option>
                       <option value="PU">🏭 Puebla</option>
                       <option value="AG">🏭 Aguascalientes</option>
+                      <option value="HG">🏭 Hidalgo</option>
                       <option value="BQ">📦 Bodega Querétaro</option>
                     </select>
                   </div>
@@ -4648,14 +4651,15 @@ function App() {
             {(()=>{
               const puE=reportePlanta.find(r=>r.planta==="Puebla");
               const agE=reportePlanta.find(r=>r.planta==="Aguascalientes");
-              if(!puE&&!agE) return null;
-              const tg=(puE?.total_ton||0)+(agE?.total_ton||0);
+              const hgE=reportePlanta.find(r=>r.planta==="Hidalgo");
+              if(!puE&&!agE&&!hgE) return null;
+              const tg=(puE?.total_ton||0)+(agE?.total_ton||0)+(hgE?.total_ton||0);
               return(
                 <div className="glass-card glass-panel" style={{background:"var(--bg-card)",borderRadius:12,overflow:"hidden",boxShadow:"0 1px 4px #00000040",marginBottom:14}}>
                   <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"14px 16px",background:"var(--bg-card-alt)"}}>
                     <div>
                       <div style={{fontWeight:800,fontSize:15,color:"var(--accent)"}}>⚡ Total Granel</div>
-                      <div style={{fontSize:12,color:"var(--text-tertiary)",marginTop:2}}>Puebla + Aguascalientes · {periodoLabel()}</div>
+                      <div style={{fontSize:12,color:"var(--text-tertiary)",marginTop:2}}>Puebla + Aguascalientes + Hidalgo · {periodoLabel()}</div>
                     </div>
                     <div style={{textAlign:"right"}}>
                       <div style={{fontWeight:800,fontSize:22,color:"var(--accent)"}}>{fmtT(tg)}</div>
@@ -4666,13 +4670,13 @@ function App() {
               );
             })()}
             {/* TARJETAS MES SELECCIONADO */}
-            <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:10}}>
-              {["Puebla","Aguascalientes"].map(planta=>{
+            <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))",gap:10,marginBottom:10}}>
+              {["Puebla","Aguascalientes","Hidalgo"].map(planta=>{
                 const entry=reportePlanta.find(r=>r.planta===planta);
                 const ton=entry?.total_ton||0;
                 const nRem=entry?.remisiones?.length||0;
                 const avgRem=nRem>0?ton/nRem:0;
-                const grad=planta==="Puebla"?"linear-gradient(135deg,#4c1d95,#7c3aed)":"linear-gradient(135deg,#0369a1,#0891b2)";
+                const grad=planta==="Puebla"?"linear-gradient(135deg,#4c1d95,#7c3aed)":planta==="Hidalgo"?"linear-gradient(135deg,#c2410c,#ea580c)":"linear-gradient(135deg,#0369a1,#0891b2)";
                 return(
                   <div key={planta} style={{background:grad,borderRadius:14,padding:"20px 16px",color:"white"}}>
                     <div style={{fontSize:10,opacity:.7,marginBottom:6,fontWeight:700,textTransform:"uppercase",letterSpacing:.8}}>🏭 {planta}</div>
@@ -4704,17 +4708,19 @@ function App() {
             {(()=>{
               const puE=reportePlanta.find(r=>r.planta==="Puebla");
               const agE=reportePlanta.find(r=>r.planta==="Aguascalientes");
-              if(!puE&&!agE) return null;
-              const puTon=puE?.total_ton||0, agTon=agE?.total_ton||0;
-              const totalTon=puTon+agTon;
+              const hgE=reportePlanta.find(r=>r.planta==="Hidalgo");
+              if(!puE&&!agE&&!hgE) return null;
+              const puTon=puE?.total_ton||0, agTon=agE?.total_ton||0, hgTon=hgE?.total_ton||0;
+              const totalTon=puTon+agTon+hgTon;
               if(!totalTon) return null;
-              const puPct=Math.round(puTon/totalTon*100), agPct=100-puPct;
+              const puPct=Math.round(puTon/totalTon*100), agPct=Math.round(agTon/totalTon*100), hgPct=Math.max(0,100-puPct-agPct);
               return(
                 <div className="glass-card glass-panel" style={{background:"var(--bg-card)",borderRadius:12,padding:"14px 16px",boxShadow:"0 1px 4px #00000040",marginBottom:12}}>
                   <div style={{fontSize:11,fontWeight:700,color:"var(--text-sec)",marginBottom:10,textTransform:"uppercase",letterSpacing:.6}}>Proporción entre plantas</div>
                   <div style={{display:"flex",height:20,borderRadius:10,overflow:"hidden"}}>
                     <div style={{width:`${puPct}%`,background:"linear-gradient(90deg,#4c1d95,#7c3aed)",transition:"width .4s"}}/>
                     <div style={{width:`${agPct}%`,background:"linear-gradient(90deg,#0369a1,#0891b2)",transition:"width .4s"}}/>
+                    <div style={{width:`${hgPct}%`,background:"linear-gradient(90deg,#c2410c,#ea580c)",transition:"width .4s"}}/>
                   </div>
                   <div style={{display:"flex",justifyContent:"space-between",flexWrap:"wrap",gap:6,marginTop:10}}>
                     <div style={{display:"flex",alignItems:"center",gap:6}}>
@@ -4725,6 +4731,10 @@ function App() {
                       <div style={{width:10,height:10,borderRadius:3,background:"#0891b2",flexShrink:0}}/>
                       <span style={{fontSize:12,color:"var(--text-main)"}}>Aguascalientes <b>{agPct}%</b> · {fmtT(agTon)} ton</span>
                     </div>
+                    <div style={{display:"flex",alignItems:"center",gap:6}}>
+                      <div style={{width:10,height:10,borderRadius:3,background:"#ea580c",flexShrink:0}}/>
+                      <span style={{fontSize:12,color:"var(--text-main)"}}>Hidalgo <b>{hgPct}%</b> · {fmtT(hgTon)} ton</span>
+                    </div>
                   </div>
                 </div>
               );
@@ -4732,14 +4742,14 @@ function App() {
 
             {/* GRÁFICA ÚLTIMOS 6 MESES */}
             <div className="glass-card glass-panel" style={{background:"var(--bg-card)",borderRadius:12,padding:"16px",boxShadow:"0 1px 4px #00000040",marginBottom:10}}>
-              <div style={{fontWeight:700,fontSize:13,color:"var(--text-main)",marginBottom:12}}>📈 Granel — últimos 6 meses (Puebla + Aguascalientes)</div>
+              <div style={{fontWeight:700,fontSize:13,color:"var(--text-main)",marginBottom:12}}>📈 Granel — últimos 6 meses (Puebla + Aguascalientes + Hidalgo)</div>
               <GraficaPlantas meses={graficaPlantas.meses} data={graficaPlantas.data} plantasConfig={GRANEL_CONFIG} tema={tema}/>
             </div>
             {/* COMPARATIVO 3 MESES */}
             <div className="glass-card glass-panel" style={{background:"var(--bg-card)",borderRadius:12,padding:"16px",boxShadow:"0 1px 4px #00000040",marginBottom:10}}>
               <div style={{fontWeight:700,fontSize:13,color:"var(--text-main)",marginBottom:2}}>📊 Tendencia mensual — últimos 3 meses</div>
               <div style={{fontSize:11,color:"var(--text-tertiary)",marginBottom:10}}>
-                Puebla + Aguascalientes · mismo día hábil ({comparativoMes.diasActual} días hábiles)
+                Puebla + Aguascalientes + Hidalgo · mismo día hábil ({comparativoMes.diasActual} días hábiles)
               </div>
               <GraficaComparativoMes comparativo={comparativoMes} tema={tema}/>
               {comparativoMes.diasActual>0&&(
@@ -4772,7 +4782,7 @@ function App() {
             <div style={{marginBottom:16}}>
               <div style={{fontWeight:700,fontSize:11,color:"var(--text-sec)",marginBottom:8,textTransform:"uppercase",letterSpacing:.8}}>Acumulado {new Date().getFullYear()}</div>
               <div style={{fontWeight:700,fontSize:10,color:"#7c3aed",marginBottom:6,textTransform:"uppercase",letterSpacing:.8}}>Granel</div>
-              <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:10}}>
+              <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))",gap:10,marginBottom:10}}>
                 <div style={{background:"linear-gradient(135deg,#4c1d95,#7c3aed)",borderRadius:12,padding:"18px 14px",color:"white"}}>
                   <div style={{fontSize:10,opacity:.75,marginBottom:6,fontWeight:700,textTransform:"uppercase",letterSpacing:.8}}>🏭 Puebla</div>
                   <div style={{fontSize:34,fontWeight:900,lineHeight:1,letterSpacing:-1}}>{fmtT(acumuladoAnual.Puebla)}</div>
@@ -4781,6 +4791,11 @@ function App() {
                 <div style={{background:"linear-gradient(135deg,#0369a1,#0891b2)",borderRadius:12,padding:"18px 14px",color:"white"}}>
                   <div style={{fontSize:10,opacity:.75,marginBottom:6,fontWeight:700,textTransform:"uppercase",letterSpacing:.8}}>🏭 Aguascalientes</div>
                   <div style={{fontSize:34,fontWeight:900,lineHeight:1,letterSpacing:-1}}>{fmtT(acumuladoAnual.Aguascalientes)}</div>
+                  <div style={{fontSize:11,opacity:.6,marginTop:4}}>toneladas</div>
+                </div>
+                <div style={{background:"linear-gradient(135deg,#c2410c,#ea580c)",borderRadius:12,padding:"18px 14px",color:"white"}}>
+                  <div style={{fontSize:10,opacity:.75,marginBottom:6,fontWeight:700,textTransform:"uppercase",letterSpacing:.8}}>🏭 Hidalgo</div>
+                  <div style={{fontSize:34,fontWeight:900,lineHeight:1,letterSpacing:-1}}>{fmtT(acumuladoAnual.Hidalgo)}</div>
                   <div style={{fontSize:11,opacity:.6,marginTop:4}}>toneladas</div>
                 </div>
               </div>
@@ -4800,20 +4815,21 @@ function App() {
               </div>
             </div>
 
-            <div style={{border:"1px solid rgba(139,92,246,0.18)",background:"rgba(139,92,246,0.08)",borderRadius:12,padding:"12px 16px",marginBottom:14,fontSize:13,color:"#a78bfa"}}>🏭 <b>Reporte por planta</b> — cemento retirado a pagar a Cruz Azul. La planta se detecta automáticamente por la serie (PU = Puebla, AG = Aguascalientes, BQ = Bodega Querétaro).</div>
+            <div style={{border:"1px solid rgba(139,92,246,0.18)",background:"rgba(139,92,246,0.08)",borderRadius:12,padding:"12px 16px",marginBottom:14,fontSize:13,color:"#a78bfa"}}>🏭 <b>Reporte por planta</b> — cemento retirado a pagar a Cruz Azul. La planta se detecta automáticamente por la serie (PU = Puebla, AG = Aguascalientes, HG = Hidalgo, BQ = Bodega Querétaro).</div>
 
             {reportePlanta.length===0
               ?<EmptyState icon="🏭" msg={`Sin remisiones registradas para ${periodoLabel()}.`}/>
               :<div style={{display:"flex",flexDirection:"column",gap:14}}>
                 {(()=>{
-                  const GRANEL=["Puebla","Aguascalientes"];
+                  const GRANEL=["Puebla","Aguascalientes","Hidalgo"];
                   const BQ="Bodega Querétaro";
                   const puEntry=reportePlanta.find(r=>r.planta==="Puebla");
                   const agEntry=reportePlanta.find(r=>r.planta==="Aguascalientes");
+                  const hgEntry=reportePlanta.find(r=>r.planta==="Hidalgo");
                   const bqEntry=reportePlanta.find(r=>r.planta===BQ);
                   const otherEntries=reportePlanta.filter(r=>![...GRANEL,BQ].includes(r.planta));
-                  const hasGranel=!!(puEntry||agEntry);
-                  const totalGranel=(puEntry?.total_ton||0)+(agEntry?.total_ton||0);
+                  const hasGranel=!!(puEntry||agEntry||hgEntry);
+                  const totalGranel=(puEntry?.total_ton||0)+(agEntry?.total_ton||0)+(hgEntry?.total_ton||0);
                   const card=({planta,remisiones,total_ton})=>(
                     <div key={planta} className="glass-card glass-panel" style={{background:"var(--bg-card)",borderRadius:12,overflow:"hidden",boxShadow:"0 1px 4px #00000040"}}>
                       <div onClick={()=>setPlantaExpandida(p=>({...p,[planta]:!p[planta]}))} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"14px 16px",background:plantaBg[planta]||"var(--bg-card-alt)",cursor:"pointer"}}>
@@ -4860,6 +4876,7 @@ function App() {
                   return [
                     puEntry&&card(puEntry),
                     agEntry&&card(agEntry),
+                    hgEntry&&card(hgEntry),
                     bqEntry&&card(bqEntry),
                     ...otherEntries.map(card),
                   ].filter(Boolean);
@@ -6489,6 +6506,7 @@ function App() {
                           <option value="">— Selecciona una planta —</option>
                           <option value="PU">PU — Puebla</option>
                           <option value="AG">AG — Aguascalientes</option>
+                          <option value="HG">HG — Hidalgo</option>
                         </select>
                       </div>
                       <div style={{display:"flex",gap:10,marginBottom:14,flexWrap:"wrap"}}>
