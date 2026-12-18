@@ -24,7 +24,7 @@ There are two parallel implementations:
 
 ## Running the app
 
-**Production version (`index.html`):** Open the file directly in a browser, or deploy to Vercel. There is no build step. Firebase SDK is loaded via ES module imports from `gstatic.com`.
+**Production version (`index.html`):** Open the file directly in a browser, or deploy to Netlify. There is no build step. Firebase SDK is loaded via ES module imports from `gstatic.com`.
 
 **Vite version (local dev only):**
 ```
@@ -35,7 +35,7 @@ npm run dev
 
 ## Deployment
 
-Deployed to Vercel as a static site. The root `vercel.json` serves `index.html` for all routes.
+Deployed to **Netlify** as a static site at `grand-genie-6d8bc5.netlify.app`. Netlify deploys automatically from the `main` branch: pushing to `main` publishes the app. The root `netlify.toml` sets the Netlify Functions directory (`netlify/functions`, e.g. `claude-proxy` used for AI remission reading). There is no build step.
 
 ## Architecture of `index.html`
 
