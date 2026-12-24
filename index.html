@@ -497,6 +497,97 @@ const limpiarFolio = (f) => {
   return f.trim().toUpperCase().replace(/^(AG|PU|BQ|HG)-(AG|PU|BQ|HG)-/, "$1-");
 };
 const FOLIO_PREFIJO_RE = /^(AG|PU|BQ|HG)-/i;
+
+/* ---- Remisiones de Hidalgo (HG) ----
+   Las remisiones HG (Cooperativa La Cruz Azul, fábrica Hidalgo) no traen ticket de báscula en kg:
+   el campo TONELADAS ya es el peso neto en toneladas (3 decimales) y se valida contra
+   TARA FINAL − TARA INICIAL. Estas funciones sólo actúan sobre remisiones HG; las de PU/AG/BQ
+   pasan sin cambios. */
+// Texto en mayúsculas, sin acentos ni signos, para comparar nombres ("Querétaro" == "QUERETARO").
+const normTexto = (s) => String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toUpperCase().replace(/[^A-Z0-9]+/g," ").trim();
+// Cliente cuyo nombre (comercial o fiscal) coincide con el de la remisión, ignorando mayúsculas y acentos.
+// Primero coincidencia exacta; si no, el nombre más largo contenido como palabras completas
+// (p. ej. "Casa Meper" dentro de "CASA MEPER EN QUERETARO").
+const buscarClientePorNombre = (clientes, nombre) => {
+  const n=normTexto(nombre);
+  if(!n) return null;
+  let best=null,bestLen=0;
+  for(const c of clientes||[]){
+    for(const cand of [c.nombre,c.nombre_fiscal]){
+      const k=normTexto(cand);
+      if(!k) continue;
+      if(k===n) return c;
+      if(k.length>=4&&((` ${n} `).includes(` ${k} `)||(` ${k} `).includes(` ${n} `))&&k.length>bestLen){best=c;bestLen=k.length;}
+    }
+  }
+  return best;
+};
+const esRemisionHG = (d) => /^HG\s*-/i.test(String(d?.numeroRemision||"").trim()) || String(d?.planta||"").trim().toUpperCase()==="HG";
+const numRemision = (v) => {
+  if(v===null||v===undefined||v==="") return NaN;
+  if(typeof v==="number") return v;
+  const m=String(v).replace(/,/g,"").match(/-?\d+(?:\.\d+)?/);
+  return m?parseFloat(m[0]):NaN;
+};
+const r3 = (n) => Math.round(n*1000)/1000;
+// Aplica las reglas HG a la respuesta de la IA. Devuelve el mismo objeto sin tocar si no es HG.
+const normalizarRemision = (d) => {
+  if(!d||typeof d!=="object"||!esRemisionHG(d)) return d;
+  const motivos=[];
+  // 4. Planta HG y prefijo HG- en el número de remisión
+  const digitos=String(d.numeroRemision||"").trim().toUpperCase().replace(/^HG\s*-?\s*/,"").replace(/\s+/g,"");
+  const numeroRemision=digitos?`HG-${digitos}`:"";
+  // 1-3. Peso neto: TONELADAS tal cual (sin dividir entre 1000), validado contra las taras; la ficha no es peso
+  const tonCampo=numRemision(d.toneladasCampo!==undefined&&d.toneladasCampo!==""?d.toneladasCampo:d.pesoNeto);
+  const tIni=numRemision(d.taraInicial), tFin=numRemision(d.taraFinal), ficha=numRemision(d.numeroFicha);
+  const difTaras=(Number.isFinite(tIni)&&Number.isFinite(tFin))?r3(tFin-tIni):NaN;
+  if(Number.isFinite(ficha)&&[tonCampo,tIni,tFin].some(v=>Number.isFinite(v)&&v===ficha))
+    motivos.push(`Un peso leído coincide con el número de ficha (${ficha}); verificar`);
+  let neto=tonCampo;
+  if(Number.isFinite(difTaras)){
+    if(!Number.isFinite(tonCampo)){
+      neto=difTaras;
+      motivos.push(`No se leyó el campo TONELADAS; se usó tara final − tara inicial (${difTaras.toFixed(3)})`);
+    } else if(r3(Math.abs(tonCampo-difTaras))>0.01){
+      neto=difTaras;
+      motivos.push(`TONELADAS (${tonCampo.toFixed(3)}) no coincide con tara final − tara inicial (${difTaras.toFixed(3)}); se usó la diferencia de taras`);
+    }
+  } else {
+    motivos.push("No se pudieron leer la tara inicial y la tara final para validar el peso");
+  }
+  if(!Number.isFinite(neto)||neto<1||neto>60)
+    motivos.push(`Peso neto fuera de rango (1 a 60 ton): ${Number.isFinite(neto)?neto:"no detectado"}`);
+  // Fecha: la impresa arriba a la derecha, en YYYY-MM-DD (se descarta la hora)
+  const fRaw=String(d.fecha||"").trim();
+  let fecha="";
+  const mIso=fRaw.match(/(\d{4})-(\d{1,2})-(\d{1,2})/), mMx=fRaw.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if(mIso) fecha=`${mIso[1]}-${mIso[2].padStart(2,"0")}-${mIso[3].padStart(2,"0")}`;
+  else if(mMx) fecha=`${mMx[3]}-${mMx[2].padStart(2,"0")}-${mMx[1].padStart(2,"0")}`;
+  else motivos.push(`Fecha no reconocida: "${fRaw||"vacía"}"`);
+  // 6. Orden de venta: se guarda tal cual; para empatar OVs sólo se toman los dígitos entre el 1er y 2º guion
+  const ordenVentaTexto=String(d.ordenVentaTexto||"").trim();
+  const mOV=ordenVentaTexto.match(/^[A-Z]{1,4}\s*-\s*(\d+)/i);
+  const numeroOV=mOV?mOV[1]:String(d.numeroOV||"").trim();
+  return {
+    ...d,
+    numeroRemision, numeroOV, fecha,
+    pesoNeto:Number.isFinite(neto)?r3(neto):"",
+    planta:"HG", tipo:"granel", ordenVentaTexto,
+    toneladasCampo:Number.isFinite(tonCampo)?tonCampo:"",
+    taraInicial:Number.isFinite(tIni)?tIni:"", taraFinal:Number.isFinite(tFin)?tFin:"",
+    requiereRevision:motivos.length>0, motivosRevision:motivos,
+  };
+};
+// Campos extra que se guardan en la OV cuando la remisión es HG ({} para PU/AG/BQ).
+const extrasRemisionHG = (d) => {
+  if(!d||d.planta!=="HG") return {};
+  return {
+    tipo:"granel",
+    orden_venta_texto:d.ordenVentaTexto||"",
+    requiere_revision:!!d.requiereRevision,
+    motivo_revision:(d.motivosRevision||[]).join(" · "),
+  };
+};
 // Evita duplicar el prefijo de planta cuando folio ya lo trae (ej. serie "AG" + folio "AG-479646" → "AG-479646", no "AG-AG-479646")
 const serieFolio = (serie, folio, folioVacio) => {
   const s = (serie || "").trim();
@@ -574,8 +665,8 @@ const CONFIRM = {
 };
 const MOTIVOS = ["Sin dotación en planta","Contratiempo del cliente","Contratiempo de la fletera","Otro"];
 // Prompt único para leer remisiones con IA (usado por el lector de OV, la nueva OV desde remisión y Google Drive).
-const PROMPT_REMISION = "Extrae los siguientes datos de esta remisión de cemento Cruz Azul: Número de remisión (formato: AG-XXXXXX, PU-XXXXXX, HG-XXXXXX o BQ-XXXXXX), Número de OV (Orden de Venta) — el número de OV en la remisión puede aparecer en formato como 'SG-2292690-1.000' o con espacios como 'SG - 2366941 - 1.000'; extrae ÚNICAMENTE el número central (los dígitos entre el primer y segundo guión, ignorando espacios), SIN el prefijo 'SG' ni el sufijo '- 1.000' (ej. de 'SG - 2366941 - 1.000' extraer '2366941'), Fecha de remisión, Peso neto en toneladas. Para determinar el peso neto: (1) Remisiones de Puebla (PU): el peso neto aparece en el ticket de pesaje integrado como 'NETO=XXXXX' (en kilogramos) — dividir entre 1000 para obtener toneladas. (2) Remisiones de Aguascalientes (AG): el peso neto aparece como 'PESO NETO: XX,XXX kg' en el reverso — dividir entre 1000. (3) Remisiones de Hidalgo (HG) u otras: buscar el peso neto de báscula (PESO NETO o NETO) en kilogramos y dividir entre 1000. (4) SIEMPRE usar el peso neto real de báscula; NUNCA usar el peso nominal de 36.000 que aparece en el campo TONELADAS del documento. Responde SOLO en JSON con los campos: numeroRemision, numeroOV, fecha, pesoNeto";
-const PROMPT_REMISION_DOBLE = "Se te envían dos imágenes de la misma remisión de Cruz Azul. Identifica cuál es el FRENTE (tiene logo Cruz Azul, datos del cliente, número de OV) y cuál es el REVERSO (ticket de báscula con FOLIO, PESO BRUTO, PESO TARA, PESO NETO). Extrae el número de remisión que aparece en ambas. El peso neto viene del REVERSO (ticket de báscula). Para determinar el peso neto: (1) Remisiones de Puebla (PU): el peso neto aparece en el ticket de pesaje como 'NETO=XXXXX' (en kilogramos) — dividir entre 1000 para obtener toneladas. (2) Remisiones de Aguascalientes (AG): el peso neto aparece como 'PESO NETO: XX,XXX kg' en el reverso — dividir entre 1000. (3) Remisiones de Hidalgo (HG) u otras: buscar el peso neto de báscula (PESO NETO o NETO) en kilogramos y dividir entre 1000. (4) SIEMPRE usar el peso neto real de báscula; NUNCA usar el peso nominal de 36.000 del campo TONELADAS. Responde SOLO en JSON con los campos: numeroRemision, numeroOV, fecha, pesoNeto, imagenFrente (1 o 2), imagenReverso (1 o 2). IMPORTANTE: Responde ÚNICAMENTE con el JSON, sin texto adicional, sin explicaciones, sin la palabra 'Analizando'";
+const PROMPT_REMISION = "Extrae los siguientes datos de esta remisión de cemento Cruz Azul: Número de remisión (formato: AG-XXXXXX, PU-XXXXXX, HG-XXXXXX o BQ-XXXXXX), Número de OV (Orden de Venta) — el número de OV en la remisión puede aparecer en formato como 'SG-2292690-1.000' o con espacios como 'SG - 2366941 - 1.000'; extrae ÚNICAMENTE el número central (los dígitos entre el primer y segundo guión, ignorando espacios), SIN el prefijo 'SG' ni el sufijo '- 1.000' (ej. de 'SG - 2366941 - 1.000' extraer '2366941'), Fecha de remisión, Peso neto en toneladas. Para determinar el peso neto: (1) Remisiones de Puebla (PU): el peso neto aparece en el ticket de pesaje integrado como 'NETO=XXXXX' (en kilogramos) — dividir entre 1000 para obtener toneladas. (2) Remisiones de Aguascalientes (AG): el peso neto aparece como 'PESO NETO: XX,XXX kg' en el reverso — dividir entre 1000. (3) Otras remisiones que NO sean HG (BQ u otras): buscar el peso neto de báscula (PESO NETO o NETO) en kilogramos y dividir entre 1000. (4) En PU, AG y otras que no sean HG: SIEMPRE usar el peso neto real de báscula; NUNCA usar el peso nominal de 36.000 que aparece en el campo TONELADAS del documento. (5) REMISIONES DE HIDALGO (HG) — Cooperativa La Cruz Azul, fábrica Hidalgo, número de remisión con prefijo HG- (p. ej. HG-166146). Estas reglas son EXCLUSIVAS para HG y reemplazan a (3) y (4): (a) numeroRemision: con el prefijo HG- (ej. 'HG-166146'). (b) fecha: la fecha impresa arriba a la derecha del documento (viene como AAAA-MM-DD HH:MM:SS); devuélvela en formato YYYY-MM-DD sin hora. IGNORA cualquier sello o fecha manuscrita del recuadro 'Confirmación de recepción' (p. ej. '19 DIC'). (c) pesoNeto y toneladasCampo: el valor del campo TONELADAS TAL CUAL aparece (ya está en toneladas con 3 decimales, ej. 36.050). NO dividas entre 1000. En HG el campo TONELADAS SÍ es el peso real (no es nominal). (d) taraInicial y taraFinal: los valores de TARA INICIAL y TARA FINAL de la sección 'Datos de despacho', en toneladas, solo el número (sin la hora que los acompaña). (e) numeroFicha: el número de ficha de 'Datos de despacho'. El número de ficha NO es una tara ni un peso: nunca lo uses como taraInicial, taraFinal ni pesoNeto. (f) ordenVentaTexto: la Orden de Venta EXACTAMENTE como aparece (ej. 'SG-2476626-1.000'); numeroOV: solo los dígitos centrales (ej. '2476626'). El '.000' o '1.000' es parte del número de la orden, NUNCA es una cantidad ni toneladas. (g) nombreCliente: el nombre del cliente tal como aparece; claveCliente: la clave numérica del cliente; destino: el destino. (h) planta: 'HG'. Es cemento a granel (el campo Número de sacos viene vacío). Para el peso ignora los sellos, las placas y la clave del transportista. Responde SOLO en JSON con los campos: numeroRemision, numeroOV, fecha, pesoNeto. Solo si la remisión es HG agrega además: planta, toneladasCampo, taraInicial, taraFinal, numeroFicha, ordenVentaTexto, nombreCliente, claveCliente, destino";
+const PROMPT_REMISION_DOBLE = "Se te envían dos imágenes de la misma remisión de Cruz Azul. Identifica cuál es el FRENTE (tiene logo Cruz Azul, datos del cliente, número de OV) y cuál es el REVERSO (ticket de báscula con FOLIO, PESO BRUTO, PESO TARA, PESO NETO). Extrae el número de remisión que aparece en ambas. El peso neto viene del REVERSO (ticket de báscula). Para determinar el peso neto: (1) Remisiones de Puebla (PU): el peso neto aparece en el ticket de pesaje como 'NETO=XXXXX' (en kilogramos) — dividir entre 1000 para obtener toneladas. (2) Remisiones de Aguascalientes (AG): el peso neto aparece como 'PESO NETO: XX,XXX kg' en el reverso — dividir entre 1000. (3) Otras remisiones que NO sean HG (BQ u otras): buscar el peso neto de báscula (PESO NETO o NETO) en kilogramos y dividir entre 1000. (4) En PU, AG y otras que no sean HG: SIEMPRE usar el peso neto real de báscula; NUNCA usar el peso nominal de 36.000 del campo TONELADAS. (5) REMISIONES DE HIDALGO (HG) — Cooperativa La Cruz Azul, fábrica Hidalgo, número de remisión con prefijo HG- (p. ej. HG-166146). Estas reglas son EXCLUSIVAS para HG y reemplazan a (3) y (4): (a) numeroRemision: con el prefijo HG- (ej. 'HG-166146'). (b) fecha: la fecha impresa arriba a la derecha del documento (viene como AAAA-MM-DD HH:MM:SS); devuélvela en formato YYYY-MM-DD sin hora. IGNORA cualquier sello o fecha manuscrita del recuadro 'Confirmación de recepción' (p. ej. '19 DIC'). (c) pesoNeto y toneladasCampo: el valor del campo TONELADAS TAL CUAL aparece (ya está en toneladas con 3 decimales, ej. 36.050). NO dividas entre 1000. En HG el campo TONELADAS SÍ es el peso real (no es nominal). (d) taraInicial y taraFinal: los valores de TARA INICIAL y TARA FINAL de la sección 'Datos de despacho', en toneladas, solo el número (sin la hora que los acompaña). (e) numeroFicha: el número de ficha de 'Datos de despacho'. El número de ficha NO es una tara ni un peso: nunca lo uses como taraInicial, taraFinal ni pesoNeto. (f) ordenVentaTexto: la Orden de Venta EXACTAMENTE como aparece (ej. 'SG-2476626-1.000'); numeroOV: solo los dígitos centrales (ej. '2476626'). El '.000' o '1.000' es parte del número de la orden, NUNCA es una cantidad ni toneladas. (g) nombreCliente: el nombre del cliente tal como aparece; claveCliente: la clave numérica del cliente; destino: el destino. (h) planta: 'HG'. Es cemento a granel (el campo Número de sacos viene vacío). Para el peso ignora los sellos, las placas y la clave del transportista. En HG puede no haber ticket de báscula en el reverso: los datos vienen en el frente. Responde SOLO en JSON con los campos: numeroRemision, numeroOV, fecha, pesoNeto, imagenFrente (1 o 2), imagenReverso (1 o 2). Solo si la remisión es HG agrega además: planta, toneladasCampo, taraInicial, taraFinal, numeroFicha, ordenVentaTexto, nombreCliente, claveCliente, destino. IMPORTANTE: Responde ÚNICAMENTE con el JSON, sin texto adicional, sin explicaciones, sin la palabra 'Analizando'";
 const PROMPT_TRANSFERENCIA = "Lee este comprobante de transferencia bancaria SPEI. Extrae: monto (solo número sin comas ni $), fecha (YYYY-MM-DD), referencia o clave de rastreo, nombre del ordenante. Responde SOLO en JSON: {\"monto\", \"fecha\", \"referencia\", \"ordenante\"}. IMPORTANTE: Responde ÚNICAMENTE con JSON válido, sin texto adicional ni explicaciones.";
 const PROMPT_FACTURA_GD = "Lee esta factura electrónica (CFDI). Extrae: folio fiscal (UUID), folio, fecha (YYYY-MM-DD), monto total con IVA, RFC receptor, nombre receptor. Responde SOLO en JSON: {\"folioFiscal\", \"folio\", \"fecha\", \"monto\", \"rfcReceptor\", \"nombreReceptor\"}";
 const PRIORIDAD = {
@@ -686,7 +777,7 @@ function ImageViewer({images}){
 // Lector de remisiones con IA. Reutilizado por el lector dentro de una OV y por "Nueva OV desde remisión".
 // El padre decide qué hacer con los datos vía onConfirm(data)->Promise<bool>. Mantiene su propio estado
 // (se remonta limpio cada vez que se muestra).
-function LectorRemision({inS,titulo,subtitulo,encabezadoConfirm,mostrarPlanta,notaConfirm,confirmLabel,successView,onConfirm,onEdit,onClose}){
+function LectorRemision({clientes,inS,titulo,subtitulo,encabezadoConfirm,mostrarPlanta,notaConfirm,confirmLabel,successView,onConfirm,onEdit,onClose}){
   const [step,setStep]=useState("idle"); // idle|loading|confirm|success|error
   const [data,setData]=useState(null);
   const [files,setFiles]=useState({a:null,b:null});
@@ -746,7 +837,7 @@ function LectorRemision({inS,titulo,subtitulo,encabezadoConfirm,mostrarPlanta,no
       const respData=await resp.json();
       const raw=respData.content[0].text;
       const cleaned=raw.replace(/```json\n?/g,'').replace(/```\n?/g,'').trim();
-      setData(JSON.parse(cleaned));
+      setData(normalizarRemision(JSON.parse(cleaned)));
       if(mode!=="clipboard"){
         const urls=[];
         if(mode==="single"&&files.a) urls.push({url:URL.createObjectURL(files.a),isPdf:files.a.type==='application/pdf'});
@@ -853,6 +944,12 @@ function LectorRemision({inS,titulo,subtitulo,encabezadoConfirm,mostrarPlanta,no
                     ))}
                   </div>
                 )}
+                {data?.requiereRevision&&(
+                  <div style={{border:"1px solid rgba(245,158,11,0.35)",background:"rgba(245,158,11,0.10)",borderRadius:8,padding:"8px 12px",fontSize:12,color:"#fbbf24",marginBottom:10}}>
+                    <div style={{fontWeight:700,marginBottom:3}}>⚠️ Remisión marcada para revisión</div>
+                    {(data.motivosRevision||[]).map((m,i)=><div key={i}>• {m}</div>)}
+                  </div>
+                )}
                 <div style={{background:"var(--bg-card-alt)",borderRadius:8,padding:"14px",marginBottom:14,border:"1px solid var(--border)"}}>
                   <div style={{display:"grid",gridTemplateColumns:"120px 1fr",gap:"8px 12px",alignItems:"center",fontSize:13}}>
                     <span style={{fontSize:11,color:"var(--text-sec)",fontWeight:700,textTransform:"uppercase"}}>No. Remisión</span>
@@ -866,6 +963,14 @@ function LectorRemision({inS,titulo,subtitulo,encabezadoConfirm,mostrarPlanta,no
                     {mostrarPlanta&&(<>
                       <span style={{fontSize:11,color:"var(--text-sec)",fontWeight:700,textTransform:"uppercase"}}>Planta</span>
                       <span style={{fontWeight:600}}>{plantaDeSerie((data.numeroRemision||"").split("-")[0])||"—"}</span>
+                    </>)}
+                    {data.planta==="HG"&&(<>
+                      <span style={{fontSize:11,color:"var(--text-sec)",fontWeight:700,textTransform:"uppercase"}}>Orden de venta</span>
+                      <span style={{fontWeight:600}}>{data.ordenVentaTexto||"—"}</span>
+                      <span style={{fontSize:11,color:"var(--text-sec)",fontWeight:700,textTransform:"uppercase"}}>Taras</span>
+                      <span style={{fontWeight:600}}>{data.taraInicial!==""&&data.taraFinal!==""?`${data.taraFinal} − ${data.taraInicial} = ${r3(data.taraFinal-data.taraInicial)} ton`:"—"}</span>
+                      <span style={{fontSize:11,color:"var(--text-sec)",fontWeight:700,textTransform:"uppercase"}}>Cliente</span>
+                      <span style={{fontWeight:600}}>{data.nombreCliente||"—"}{clientes&&data.nombreCliente?(()=>{const c=buscarClientePorNombre(clientes,data.nombreCliente);return <span style={{color:c?"#16a34a":"#d97706",fontSize:12}}>{c?` → ${c.nombre}`:" (sin cliente que coincida)"}</span>;})():null}</span>
                     </>)}
                   </div>
                 </div>
@@ -2795,9 +2900,10 @@ function App() {
         let data=null;
         try{ data=JSON.parse(cleaned); }catch{
           // Fallback: extraer número de remisión del texto libre si la IA no respondió JSON puro
-          const m=raw.match(/[AP][GU]-\d+/);
+          const m=raw.match(/[AP][GU]-\d+|HG-\d+/);
           if(m) data={numeroRemision:m[0],numeroOV:"",fecha:"",pesoNeto:0};
         }
+        data=normalizarRemision(data);
         if(!data){
           results.push({group,data:null,ok:false,error:null,noFolioUnreadable:true,previewUrls});
           continue;
@@ -2874,7 +2980,7 @@ function App() {
     if(!fechaEntrega) return;
     const {folio,numeroOV,serie}=gdDatosOV(res);
     const regFile=res.group.page1||res.group.page2;
-    const clienteId=gdSelectedFolder?.clienteId||"";
+    const clienteId=gdSelectedFolder?.clienteId||buscarClientePorNombre(clientes,res.data.nombreCliente)?.id||"";
     const precio_ton=parseFloat(clientes.find(c=>c.id===clienteId)?.precio_ton)||0;
     if(folio&&clienteId){
       const conflictos=ovs.filter(o=>limpiarFolio(o.folio)===folio&&o.clienteId&&o.clienteId!==clienteId);
@@ -2889,7 +2995,7 @@ function App() {
     if(existente){
       const confirmar=await askConfirm(`Ya existe la OV ${numeroOV}. ¿Quieres actualizarla con los datos de esta remisión?`,{confirmLabel:"Sí, actualizar",cancelLabel:"Cancelar"});
       if(!confirmar) return;
-      const patch={folio,toneladas:parseFloat(res.data.pesoNeto)||0,fecha_carga:res.data.fecha||todayISO(),fecha_entrega:fechaEntrega,status:"entregado",remision_firmada:true};
+      const patch={folio,toneladas:parseFloat(res.data.pesoNeto)||0,fecha_carga:res.data.fecha||todayISO(),fecha_entrega:fechaEntrega,status:"entregado",remision_firmada:true,...extrasRemisionHG(res.data)};
       if(clienteId){
         patch.clienteId=clienteId;
         if(!(parseFloat(existente.precio_ton)>0)) patch.precio_ton=precio_ton;
@@ -2901,7 +3007,7 @@ function App() {
       return;
     }
     const id=`OV-${Date.now()}`;
-    const nueva={...emptyOV,id,num_ov:numeroOV,folio,fecha_carga:res.data.fecha||todayISO(),fecha_entrega:fechaEntrega,toneladas:parseFloat(res.data.pesoNeto)||0,serie,clienteId,precio_ton,status:"entregado",remision_firmada:true};
+    const nueva={...emptyOV,id,num_ov:numeroOV,folio,fecha_carga:res.data.fecha||todayISO(),fecha_entrega:fechaEntrega,toneladas:parseFloat(res.data.pesoNeto)||0,serie,clienteId,precio_ton,status:"entregado",remision_firmada:true,...extrasRemisionHG(res.data)};
     const prevOVs=ovs;
     setOVs(prev=>[nueva,...prev]);
     const ok=await runSave(()=>saveToDb("ovs",id,nueva), ()=>setOVs(prevOVs));
@@ -2910,7 +3016,7 @@ function App() {
   };
   const gdAbrirEdicion=(res)=>{
     const {folio,numeroOV,serie,fechaEntrega}=gdDatosOV(res);
-    const clienteId=gdSelectedFolder?.clienteId||"";
+    const clienteId=gdSelectedFolder?.clienteId||buscarClientePorNombre(clientes,res.data.nombreCliente)?.id||"";
     const precio_ton=parseFloat(clientes.find(c=>c.id===clienteId)?.precio_ton)||0;
     const existente=numeroOV&&ovs.find(o=>String(o.num_ov||"").trim()===numeroOV);
     const precioFinal=existente?(parseFloat(existente.precio_ton)||parseFloat(cliById(existente.clienteId)?.precio_ton)||precio_ton):precio_ton;
@@ -2925,6 +3031,7 @@ function App() {
       clienteId:clienteId||(existente?.clienteId||""),
       precio_ton:precioFinal,
       status:"entregado",
+      ...extrasRemisionHG(res.data),
     });
     setGdEditImages(res.previewUrls||[]);
     setGdEditingResKey(res.group.key);
@@ -5709,6 +5816,8 @@ function App() {
                 <button onClick={()=>setSelected(null)} style={{background:"none",border:"none",fontSize:20,cursor:"pointer",color:"var(--text-sec)"}}>✕</button>
               </div>
               {!c&&<div style={{marginBottom:10}}><ClienteSelect p={selected}/></div>}
+              {selected.requiere_revision&&<div style={{border:"1px solid rgba(245,158,11,0.35)",background:"rgba(245,158,11,0.10)",borderRadius:8,padding:"8px 12px",fontSize:12,color:"#fbbf24",margin:"10px 0"}}>⚠️ Revisar remisión: {selected.motivo_revision||"marcada por la lectura con IA"} <button onClick={()=>upd(selected.id,{requiere_revision:false})} style={{marginLeft:6,background:"none",border:"1px solid #fbbf24",color:"#fbbf24",borderRadius:6,padding:"2px 8px",fontSize:11,fontWeight:700,cursor:"pointer"}}>✓ Ya revisé</button></div>}
+              {selected.orden_venta_texto&&<div style={{fontSize:12,color:"var(--text-sec)",margin:"6px 0"}}>Orden de venta (remisión): <strong>{selected.orden_venta_texto}</strong></div>}
               {selected.notas&&<div style={{border:"1px solid rgba(245,158,11,0.18)",background:"rgba(245,158,11,0.08)",borderRadius:8,padding:"8px 12px",fontSize:12,color:"#fbbf24",margin:"10px 0"}}>📝 {selected.notas}</div>}
               <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
                 {selected.confirm!=="confirmado"&&["ov_asignada","fletera_planta"].includes(selected.status)&&<button onClick={()=>confirmar(selected.id)} style={{background:"#16a34a",color:"white",border:"none",borderRadius:8,padding:"9px 16px",fontWeight:700,cursor:"pointer",fontSize:13}}>✓ Confirmar</button>}
@@ -6333,11 +6442,11 @@ function App() {
           notaConfirm="Se actualizará en la OV: folio de remisión, fecha de carga y toneladas pesadas"
           confirmLabel="✓ Confirmar y guardar"
           successView={true}
-          onConfirm={async(d)=>await upd(lectorOV.id,{folio:d.numeroRemision,fecha_carga:d.fecha,toneladas:parseFloat(d.pesoNeto)})}
+          onConfirm={async(d)=>await upd(lectorOV.id,{folio:d.numeroRemision,fecha_carga:d.fecha,toneladas:parseFloat(d.pesoNeto),...extrasRemisionHG(d)})}
           onEdit={(d)=>{
             const folio=limpiarFolio(d.numeroRemision);
             const serie=(folio||"").split("-")[0].toUpperCase();
-            setForm({...lectorOV,num_ov:d.numeroOV||lectorOV.num_ov,folio,toneladas:parseFloat(d.pesoNeto)||0,fecha_carga:d.fecha||lectorOV.fecha_carga,serie:serie||lectorOV.serie,status:"entregado"});
+            setForm({...lectorOV,num_ov:d.numeroOV||lectorOV.num_ov,folio,toneladas:parseFloat(d.pesoNeto)||0,fecha_carga:d.fecha||lectorOV.fecha_carga,serie:serie||lectorOV.serie,status:"entregado",...extrasRemisionHG(d)});
             setShowLector(false);setLectorOV(null);setShowForm(true);
           }}
           onClose={()=>{setShowLector(false);setLectorOV(null);}}
@@ -6352,6 +6461,7 @@ function App() {
           subtitulo="La IA extraerá los datos. Podrás asignar el cliente y precio en el formulario siguiente."
           encabezadoConfirm="Datos extraídos — confirma para crear la OV:"
           mostrarPlanta={true}
+          clientes={clientes}
           notaConfirm="Se creará la OV. A continuación asignarás el cliente y precio."
           confirmLabel="✓ Crear OV y completar datos"
           successView={false}
@@ -6362,31 +6472,35 @@ function App() {
             // Si ya existe una OV con ese número, actualizarla con los datos de la remisión en lugar de duplicar.
             const existe=numOvTrim&&ovs.find(o=>String(o.num_ov||"").trim()===numOvTrim);
             if(existe){
-              const patch={folio:numeroRemision||existe.folio,fecha_carga:fecha||existe.fecha_carga,toneladas:parseFloat(pesoNeto)||existe.toneladas,serie:serie||existe.serie};
+              const patch={folio:numeroRemision||existe.folio,fecha_carga:fecha||existe.fecha_carga,toneladas:parseFloat(pesoNeto)||existe.toneladas,serie:serie||existe.serie,...extrasRemisionHG(d)};
+              const cliHG=d.planta==="HG"&&!existe.clienteId?buscarClientePorNombre(clientes,d.nombreCliente):null;
+              if(cliHG){patch.clienteId=cliHG.id;if(!(parseFloat(existe.precio_ton)>0))patch.precio_ton=parseFloat(cliHG.precio_ton)||0;}
               const ok=await upd(existe.id,patch);
               if(!ok) return false;
               setShowLectorNuevo(false);
-              const precioActual=parseFloat(existe.precio_ton)||parseFloat(cliById(existe.clienteId)?.precio_ton)||0;
+              const precioActual=parseFloat(existe.precio_ton)||parseFloat(patch.precio_ton)||parseFloat(cliById(existe.clienteId)?.precio_ton)||0;
               setForm({...existe,...patch,precio_ton:precioActual});
               setShowForm(true);
               return true;
             }
             const id=`OV-${Date.now()}`;
-            const nuevaOV={...emptyOV,id,num_ov:numeroOV||"",folio:numeroRemision||"",fecha_carga:fecha||todayISO(),toneladas:parseFloat(pesoNeto)||0,serie};
+            const cliHG=d.planta==="HG"?buscarClientePorNombre(clientes,d.nombreCliente):null;
+            const nuevaOV={...emptyOV,id,num_ov:numeroOV||"",folio:numeroRemision||"",fecha_carga:fecha||todayISO(),toneladas:parseFloat(pesoNeto)||0,serie,...extrasRemisionHG(d),...(cliHG?{clienteId:cliHG.id,precio_ton:parseFloat(cliHG.precio_ton)||0}:{})};
             const prevOVs=ovs;
             setOVs(prev=>[nuevaOV,...prev]);
             const ok=await runSave(()=>saveToDb("ovs",id,nuevaOV), ()=>setOVs(prevOVs));
             if(!ok) return false;
             setShowLectorNuevo(false);
-            setForm({...nuevaOV,precio_ton:""});
+            setForm({...nuevaOV,precio_ton:cliHG?nuevaOV.precio_ton:""});
             setShowForm(true);
             return true;
           }}
           onEdit={(d)=>{
             const folio=limpiarFolio(d.numeroRemision);
             const serie=(folio||"").split("-")[0].toUpperCase();
-            const clienteId="";
-            setForm({...emptyOV,num_ov:d.numeroOV||"",folio,toneladas:parseFloat(d.pesoNeto)||0,fecha_carga:d.fecha||todayISO(),serie,clienteId,precio_ton:"",status:"entregado"});
+            const cliHG=d.planta==="HG"?buscarClientePorNombre(clientes,d.nombreCliente):null;
+            const clienteId=cliHG?.id||"";
+            setForm({...emptyOV,num_ov:d.numeroOV||"",folio,toneladas:parseFloat(d.pesoNeto)||0,fecha_carga:d.fecha||todayISO(),serie,clienteId,precio_ton:cliHG?(parseFloat(cliHG.precio_ton)||0):"",status:"entregado",...extrasRemisionHG(d)});
             setShowLectorNuevo(false);setShowForm(true);
           }}
           onClose={()=>{setShowLectorNuevo(false);}}
@@ -6902,6 +7016,12 @@ function App() {
                           <div><div style={{fontSize:10,color:"var(--text-tertiary)"}}>Toneladas</div><div style={{fontWeight:700,color:faltaTon?"#d97706":"#16a34a",fontSize:13}}>{res.data.pesoNeto?`${res.data.pesoNeto} ton`:"No detectado"}</div></div>
                           <div style={{gridColumn:"1/-1"}}><div style={{fontSize:10,color:"var(--text-tertiary)"}}>Cliente</div><div style={{fontWeight:600,fontSize:13,color:gdSelectedFolder?.clienteNombre?"var(--accent)":"#d97706"}}>{gdSelectedFolder?.clienteNombre||"⚠ Sin cliente — asigna en la OV después"}</div></div>
                         </div>
+                        {res.data?.requiereRevision&&(
+                  <div style={{border:"1px solid rgba(245,158,11,0.35)",background:"rgba(245,158,11,0.10)",borderRadius:8,padding:"8px 12px",fontSize:12,color:"#fbbf24",marginBottom:10}}>
+                    <div style={{fontWeight:700,marginBottom:3}}>⚠️ Remisión marcada para revisión</div>
+                    {(res.data.motivosRevision||[]).map((m,i)=><div key={i}>• {m}</div>)}
+                  </div>
+                )}
                         {res.renameInfo?.ok&&<div style={{fontSize:11,color:"#0891b2",marginBottom:8}}>📝 Archivo renombrado: {res.renameInfo.names.join(", ")}</div>}
                         {res.renameInfo&&!res.renameInfo.ok&&<div style={{fontSize:11,color:"#d97706",marginBottom:8}}>⚠ No se pudo renombrar el archivo en Drive: {res.renameInfo.error}</div>}
                         {!info&&(
