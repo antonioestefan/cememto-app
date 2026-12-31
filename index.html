@@ -3106,7 +3106,7 @@ function App() {
     hist.forEach((a,i)=>{const k=`${parseFloat(a.monto)||0}_${a.fecha||""}`;if(!grupos[k])grupos[k]=[];grupos[k].push(i);});
     const dups=Object.entries(grupos).filter(([,idxs])=>idxs.length>1);
     if(!dups.length){await notify("✅ No hay anticipos duplicados en este cliente.");return;}
-    const desc=dups.map(([,idxs])=>{const a=hist[idxs[0]];return `• ${fmt(parseFloat(a.monto)||0)} del ${a.fecha||"—"} (${idxs.length} veces)`;}).join("\n");
+    const desc=dups.map(([,idxs])=>{const a=hist[idxs[0]];return `• ${fmtCentavos(parseFloat(a.monto)||0)} del ${a.fecha||"—"} (${idxs.length} veces)`;}).join("\n");
     const ok=await askConfirm(`Anticipos duplicados encontrados:\n${desc}\n\nSe conservará el primero de cada par y se eliminarán las copias.`,{danger:true,confirmLabel:"Sí, eliminar duplicados"});
     if(!ok) return;
     const aEliminar=new Set();
@@ -3589,7 +3589,7 @@ function App() {
     wb.creator="Cruz Azul — Antonio";
     const nombreSafeSheet=cuenta.nombre.replace(/[/\\*?:\[\]]/g,"-").slice(0,31);
     const ws=wb.addWorksheet(nombreSafeSheet);
-    ws.columns=[{width:22},{width:14},{width:14},{width:12},{width:14},{width:15}];
+    ws.columns=[{width:22},{width:20},{width:14},{width:12},{width:14},{width:18}];
 
     const N=6;
     const mergeRow=(rn)=>ws.mergeCells(rn,1,rn,N);
@@ -3632,14 +3632,14 @@ function App() {
           r.getCell(c).fill=fill(bg);
           if(sinR&&c===1) r.getCell(1).font={bold:true,color:{argb:"FFD97706"},size:10};
           if(c===4){r.getCell(c).numFmt="0.00"; r.getCell(c).alignment={horizontal:"right"};}
-          if(c===5||c===6){r.getCell(c).numFmt='"$"#,##0'; r.getCell(c).alignment={horizontal:"right"};}
+          if(c===5||c===6){r.getCell(c).numFmt='"$"#,##0.00'; r.getCell(c).alignment={horizontal:"right"};}
         }
       });
       r=ws.addRow(["","","TOTAL",tonFilt,"",valFilt]); r.height=18;
       for(let c=1;c<=N;c++){
         r.getCell(c).font=fw("1E293B",10,true); r.getCell(c).fill=fill(LGRAY);
         if(c===4){r.getCell(c).numFmt="0.00"; r.getCell(c).alignment={horizontal:"right"};}
-        if(c===6){r.getCell(c).numFmt='"$"#,##0'; r.getCell(c).alignment={horizontal:"right"};}
+        if(c===6){r.getCell(c).numFmt='"$"#,##0.00'; r.getCell(c).alignment={horizontal:"right"};}
       }
     }
 
@@ -3671,14 +3671,14 @@ function App() {
         r=ws.addRow([`Saldo anterior al ${pStart}`,saldoAnt]);
         r.getCell(1).fill=fill("92D050"); r.getCell(1).font=fw("1A4D00",10,true);
         r.getCell(2).fill=fill("92D050"); r.getCell(2).font=fw("1A4D00",10,true);
-        r.getCell(2).numFmt='"$"#,##0'; r.getCell(2).alignment={horizontal:"right"};
+        r.getCell(2).numFmt='"$"#,##0.00'; r.getCell(2).alignment={horizontal:"right"};
         ri=1;
       }
       histPer.forEach((a,i)=>{
         const bg=(ri+i)%2===1?ALTGRAY:"FFFFFF";
         r=ws.addRow([a.fecha||"—",parseFloat(a.monto)||0]);
         r.getCell(1).fill=fill(bg);
-        r.getCell(2).fill=fill(bg); r.getCell(2).numFmt='"$"#,##0'; r.getCell(2).alignment={horizontal:"right"};
+        r.getCell(2).fill=fill(bg); r.getCell(2).numFmt='"$"#,##0.00'; r.getCell(2).alignment={horizontal:"right"};
       });
     }
 
@@ -3696,17 +3696,17 @@ function App() {
       row.getCell(2).alignment={horizontal:"right"};
     };
     addR("Total entregado (ton):",tonFilt,"0.00");
-    addR("Total entregado ($):",valFilt,'"$"#,##0');
+    addR("Total entregado ($):",valFilt,'"$"#,##0.00');
     const pagadoPer=histPer.reduce((s,a)=>s+(parseFloat(a.monto)||0),0);
-    addR("Total pagado (anticipos):",pagadoPer,'"$"#,##0');
-    if(pStart) addR("Saldo anterior:",saldoAnt,'"$"#,##0');
+    addR("Total pagado (anticipos):",pagadoPer,'"$"#,##0.00');
+    if(pStart) addR("Saldo anterior:",saldoAnt,'"$"#,##0.00');
 
     const netSaldo=valFilt-pagadoPer-saldoAnt;
     const pos=netSaldo<=0;
     r=ws.addRow([pos?"✅ Saldo a favor:":"⚠ Adeudo:",Math.abs(netSaldo)]); r.height=24;
     const sc=pos?[GFG,GBG]:[RFG,RBG];
     r.getCell(1).font=fw(sc[0],12,true); r.getCell(1).fill=fill(sc[1]);
-    r.getCell(2).font=fw(sc[0],12,true); r.getCell(2).fill=fill(sc[1]); r.getCell(2).numFmt='"$"#,##0'; r.getCell(2).alignment={horizontal:"right"};
+    r.getCell(2).font=fw(sc[0],12,true); r.getCell(2).fill=fill(sc[1]); r.getCell(2).numFmt='"$"#,##0.00'; r.getCell(2).alignment={horizontal:"right"};
 
     const buf=await wb.xlsx.writeBuffer();
     const blob=new Blob([buf],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
@@ -4487,14 +4487,14 @@ function App() {
                           const epago=estatusPagos[c.id]?.[realIdx]||{estatus:"pendiente",pendiente:parseFloat(a.monto)||0};
                           const estatusColor=epago.estatus==="facturado"?"#15803d":epago.estatus==="parcial"?"#b45309":"#c2410c";
                           const estatusBg=epago.estatus==="facturado"?"rgba(16,185,129,0.15)":epago.estatus==="parcial"?"rgba(245,158,11,0.15)":"rgba(249,115,22,0.15)";
-                          const estatusLabel=epago.estatus==="facturado"?"✅ Facturado":epago.estatus==="parcial"?`🟡 Parcial (${fmt(epago.pendiente)})`: "🟠 Pendiente";
+                          const estatusLabel=epago.estatus==="facturado"?"✅ Facturado":epago.estatus==="parcial"?`🟡 Parcial (${fmtCentavos(epago.pendiente)})`: "🟠 Pendiente";
                           return(
                             <div key={i} style={{display:"flex",justifyContent:"space-between",alignItems:"center",fontSize:12,padding:"4px 0",borderTop:i>0?"1px solid var(--border-soft)":"none",gap:4}}>
                               <span style={{color:"var(--text-tertiary)",flex:"0 0 80px"}}>{a.fecha}</span>
-                              <span style={{fontWeight:700,color:"#16a34a",flex:1,textAlign:"right"}}>{fmt(a.monto)}</span>
+                              <span style={{fontWeight:700,color:"#16a34a",flex:1,textAlign:"right"}}>{fmtCentavos(a.monto)}</span>
                               <span style={{background:estatusBg,borderRadius:4,padding:"2px 6px",fontSize:10,fontWeight:700,color:estatusColor,flexShrink:0,whiteSpace:"nowrap"}}>{estatusLabel}</span>
                               <button onClick={()=>setEditingAnticipo({cliId:c.id,realIdx,fecha:a.fecha,monto:a.monto})} style={{background:"none",border:"none",cursor:"pointer",fontSize:13,padding:"0 2px",color:"var(--text-sec)"}} title="Editar">✏️</button>
-                              <button onClick={async ()=>{if(await askConfirm(`¿Eliminar anticipo de ${fmt(a.monto)} del ${a.fecha}?`,{danger:true}))deleteAnticipo(c.id,realIdx);}} style={{background:"none",border:"none",cursor:"pointer",fontSize:13,padding:"0 2px",color:"var(--text-sec)"}} title="Eliminar">🗑️</button>
+                              <button onClick={async ()=>{if(await askConfirm(`¿Eliminar anticipo de ${fmtCentavos(a.monto)} del ${a.fecha}?`,{danger:true}))deleteAnticipo(c.id,realIdx);}} style={{background:"none",border:"none",cursor:"pointer",fontSize:13,padding:"0 2px",color:"var(--text-sec)"}} title="Eliminar">🗑️</button>
                             </div>
                           );
                         })}
