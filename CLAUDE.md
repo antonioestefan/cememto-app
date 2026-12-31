@@ -24,7 +24,7 @@ There are two parallel implementations:
 
 ## Running the app
 
-**Production version (`index.html`):** Open the file directly in a browser, or deploy to Netlify. There is no build step. Firebase SDK is loaded via ES module imports from `gstatic.com`.
+**Production version (`index.html`):** Open the file directly in a browser, or deploy to Netlify. No build step is needed locally. Firebase SDK is loaded via ES module imports from `gstatic.com`.
 
 **Vite version (local dev only):**
 ```
@@ -35,7 +35,9 @@ npm run dev
 
 ## Deployment
 
-Deployed to **Netlify** as a static site at `grand-genie-6d8bc5.netlify.app`. Netlify deploys automatically from the `main` branch: pushing to `main` publishes the app. The root `netlify.toml` sets the Netlify Functions directory (`netlify/functions`, e.g. `claude-proxy` used for AI remission reading). There is no build step.
+Deployed to **Netlify** as a static site at `grand-genie-6d8bc5.netlify.app`. Netlify deploys automatically from the `main` branch: pushing to `main` publishes the app. The root `netlify.toml` sets the Netlify Functions directory (`netlify/functions`, e.g. `claude-proxy` used for AI remission reading). The repo is also connected to Vercel (`cememto-app.vercel.app`, config in the root `vercel.json`).
+
+The only deploy step is `scripts/generar-version.js` (run by both hosts, no dependencies): it writes `version.json` (git-ignored) and stamps the same version into the `app-version` meta tag of `index.html`. An inline script in `index.html` compares both every 2 minutes and on tab focus, and shows the "Hay una versión nueva de la app" bar. Do not replace the `__APP_VERSION__` placeholder by hand: the deploy fails without it.
 
 ## Architecture of `index.html`
 

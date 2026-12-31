@@ -3,6 +3,8 @@
 <head>
   <meta charset="UTF-8"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <!-- El deploy sustituye __APP_VERSION__ (scripts/generar-version.js) -->
+  <meta name="app-version" content="__APP_VERSION__"/>
   <title>Cruz Azul — Antonio</title>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏗️</text></svg>">
@@ -152,7 +154,7 @@
       .nav-tabs-bar { display:none !important; }
       .sidebar {
         display:flex; flex-direction:column;
-        position:fixed; top:0; left:0; bottom:0; width:240px; z-index:150;
+        position:fixed; top:var(--aviso-h, 0px); left:0; bottom:0; width:240px; z-index:150;
       }
     }
     .sidebar { background: rgba(0, 8, 4, 0.75) !important; backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px); border-right: 1px solid rgba(16, 185, 129, 0.12); box-shadow: 2px 0 20px rgba(0, 0, 0, 0.6); }
@@ -430,9 +432,48 @@
     body.light ::-webkit-scrollbar-thumb { background: rgba(15,23,42,0.18); }
 
     /* ── /GLASS CARDS ────────────────────────────────────────── */
+
+    /* ── Aviso de versión nueva ─────────────────────────────
+       Vive fuera de #root (queda sobre cualquier modal) y baja la app --aviso-h para no tapar nada. */
+    #aviso-version { position:fixed; top:0; left:0; right:0; z-index:10; display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:6px 14px; padding:calc(8px + env(safe-area-inset-top, 0px)) 14px 8px; background:#F59E0B; color:#1c1200; font-size:14px; font-weight:600; }
+    #aviso-version[hidden] { display:none; }
+    #aviso-version button { background:#1c1200; color:#fff; border:none; border-radius:8px; padding:6px 14px; font-size:13px; font-weight:700; cursor:pointer; }
+    body { padding-top: var(--aviso-h, 0px); }
+    #root [style*="position: fixed"][style*="inset: 0"] { top: var(--aviso-h, 0px) !important; }
   </style>
 </head>
 <body>
+<div id="aviso-version" role="status" hidden>
+  <span>Hay una versión nueva de la app</span>
+  <button type="button">Recargar ahora</button>
+</div>
+<script>
+/* Compara la versión con la que arrancó esta pestaña contra /version.json. Solo avisa: nunca recarga sola. */
+(() => {
+  const CADA_MS = 2 * 60 * 1000;
+  const meta = document.querySelector('meta[name="app-version"]').content;
+  // Sin deploy (archivo local) la marca sigue sin sustituir: se toma como inicial la primera que se lea.
+  let versionInicial = meta.startsWith("__") ? null : meta;
+  const aviso = document.getElementById("aviso-version");
+  const ajustarAlto = () => document.documentElement.style.setProperty("--aviso-h", aviso.offsetHeight + "px");
+  const revisar = async () => {
+    try {
+      const resp = await fetch("/version.json", { cache: "no-store" });
+      if (!resp.ok) return;
+      const { version } = await resp.json();
+      if (!version) return;
+      if (!versionInicial) versionInicial = version;
+      aviso.hidden = version === versionInicial;
+      ajustarAlto();
+    } catch { /* sin conexión: se reintenta en la siguiente revisión */ }
+  };
+  aviso.querySelector("button").addEventListener("click", () => location.reload());
+  window.addEventListener("resize", ajustarAlto);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") revisar(); });
+  setInterval(revisar, CADA_MS);
+  revisar();
+})();
+</script>
 <script>
   localStorage.removeItem("tema"); localStorage.removeItem("tema_v2"); localStorage.removeItem("tema_v3");
   document.body.className = localStorage.getItem("tema_v4") || "dark";
@@ -4068,7 +4109,7 @@ function App() {
       </div>
 
       {/* HEADER */}
-      <div ref={headerRef} className="app-header" style={{background:"var(--accent)",color:"white",padding:"calc(16px + env(safe-area-inset-top, 0px)) 20px 16px",display:"flex",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",gap:10,boxShadow:"0 2px 12px #00000070",position:"sticky",top:0,zIndex:100}}>
+      <div ref={headerRef} className="app-header" style={{background:"var(--accent)",color:"white",padding:"calc(16px + env(safe-area-inset-top, 0px)) 20px 16px",display:"flex",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",gap:10,boxShadow:"0 2px 12px #00000070",position:"sticky",top:"var(--aviso-h, 0px)",zIndex:100}}>
         <div style={{display:"flex",alignItems:"center",gap:12}}>
           <div style={{background:"#e63946",borderRadius:8,padding:"6px 10px",fontWeight:900,fontSize:13}}>CA</div>
           <div><div style={{fontWeight:700,fontSize:16}}>Distribuidora Cruz Azul</div><div style={{fontSize:11,opacity:0.7}}>Panel de Operaciones — Antonio</div></div>
@@ -4096,7 +4137,7 @@ function App() {
       </div>
 
       {/* TABS — wrapper sticky sin overflow, scroll en div interno */}
-      <div className="nav-tabs-bar" style={{position:"sticky",top:headerH,zIndex:98}}>
+      <div className="nav-tabs-bar" style={{position:"sticky",top:`calc(${headerH}px + var(--aviso-h, 0px))`,zIndex:98}}>
         <div className="nav-tabs-scroll" style={{display:"flex",padding:"0 16px"}}>
           {[["confirmar",`📌 Hoy${hoyBadge>0?` (${hoyBadge})`:""}`],["ordenes","📋 Órdenes"],["clientes","👥 Clientes"],["reporte","📊 Reporte"],["plantas","🏭 Plantas"],["notas",`📝 Notas${notasBadge?` (${notasBadge})`:""}`],["calendario","📅 Calendario"],["prospectos",`🎯 Prospectos${prospBadge?` (${prospBadge})`:""}`],["facturas","🧾 Facturas"],["comisiones","💵 Comisiones"],["programacion","📋 Prog. Semanal"],["inteligencia","📈 Inteligencia"]].filter(([k])=>k!=="comisiones"||isAdmin).map(([k,l])=>(
             <button key={k} onClick={()=>setTab(k)} className={`nav-tab${tab===k?" active":""}`}>{l}</button>
