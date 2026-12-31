@@ -6200,7 +6200,7 @@ function App() {
                   )}
                 </div>
                 {totalConIVA>0&&<div style={{fontSize:11,color:"var(--text-tertiary)",marginTop:4,display:"flex",gap:14}}>
-                  <span>Sin IVA: <b>{fmt(sinIVA)}</b></span><span>IVA 16%: <b>{fmt(ivaVal)}</b></span>
+                  <span>Sin IVA: <b>{fmtCentavos(sinIVA)}</b></span><span>IVA 16%: <b>{fmtCentavos(ivaVal)}</b></span>
                 </div>}
               </div>
               {facturaForm.clienteId&&(()=>{
@@ -6217,7 +6217,7 @@ function App() {
                       <label key={key} style={{display:"flex",alignItems:"center",gap:8,padding:"8px 12px",background:ligado?"var(--accent-soft)":"var(--bg-card)",borderTop:i>0?"1px solid var(--border-soft)":"none",cursor:"pointer"}}>
                         <input type="checkbox" checked={ligado} onChange={e=>{const newLigados=e.target.checked?[...facturaForm.pagos_ligados,key]:facturaForm.pagos_ligados.filter(l=>l!==key);const suma=sumaLigados(hist,newLigados);setFacturaForm(f=>({...f,pagos_ligados:newLigados,...(!montoEditadoManualmente&&{monto_total:String(suma)})}));}}/>
                         <span style={{flex:"0 0 86px",fontSize:12,color:"var(--text-tertiary)"}}>{a.fecha}</span>
-                        <span style={{flex:1,fontSize:12,fontWeight:600}}>{fmt(a.monto)}</span>
+                        <span style={{flex:1,fontSize:12,fontWeight:600}}>{fmtCentavos(a.monto)}</span>
                         <span style={{fontSize:10,fontWeight:700,color:ep.estatus==="parcial"?"#FBBF24":"#FB923C",background:ep.estatus==="parcial"?"rgba(245,158,11,0.15)":"rgba(249,115,22,0.15)",borderRadius:4,padding:"2px 5px",whiteSpace:"nowrap"}}>{ep.estatus==="parcial"?"🟡 Parcial":"🟠 Pendiente"}</span>
                       </label>
                       );
