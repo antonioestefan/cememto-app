@@ -459,6 +459,9 @@ const { useState, useMemo, useEffect, useRef } = React;
 
 const fmt  = (n) => new Intl.NumberFormat("es-MX",{style:"currency",currency:"MXN",maximumFractionDigits:0}).format(n||0);
 const fmtT = (n) => (parseFloat(n)||0).toFixed(2);
+// Comprobante para solicitar facturas: montos siempre con centavos exactos (2 decimales).
+const fmtCentavos = (n) => new Intl.NumberFormat("es-MX",{style:"currency",currency:"MXN",minimumFractionDigits:2,maximumFractionDigits:2}).format(n||0);
+const redondearCentavos = (n) => Math.round((n+Number.EPSILON)*100)/100;
 const todayISO   = () => { const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; };
 const addDays    = (iso,n) => { const d=new Date((iso||todayISO())+"T12:00"); d.setDate(d.getDate()+n); return d.toISOString().slice(0,10); };
 const tomorrowISO   = () => addDays(todayISO(),1);
@@ -6294,9 +6297,9 @@ function App() {
           .reverse();
         const seleccionables=todosAnticipos.filter(a=>a._epago.estatus!=="facturado");
         const selIndices=Object.entries(compForm.selected).filter(([,v])=>v).map(([k])=>parseInt(k));
-        const total=selIndices.reduce((s,idx)=>s+(parseFloat(historial[idx]?.monto)||0),0);
-        const subtotal=total/1.16;
-        const iva=total-subtotal;
+        const total=redondearCentavos(selIndices.reduce((s,idx)=>s+(parseFloat(historial[idx]?.monto)||0),0));
+        const subtotal=redondearCentavos(total/1.16);
+        const iva=redondearCentavos(total-subtotal); // por diferencia: subtotal + IVA siempre cuadra con el total
         const tons=parseFloat(compForm.toneladas)||0;
         const precioTon=parseFloat(compForm.precioTon)||0;
         const formOk=selIndices.length>0;
@@ -6333,8 +6336,8 @@ function App() {
                     <div style={{border:"1px solid var(--border)",borderRadius:8,overflow:"hidden"}}>
                       {todosAnticipos.map((a,i)=>{
                         const yaFacturado=a._epago.estatus==="facturado";
-                        const sub=parseFloat(a.monto)/1.16;
-                        const iv=parseFloat(a.monto)-sub;
+                        const sub=redondearCentavos((parseFloat(a.monto)||0)/1.16);
+                        const iv=redondearCentavos((parseFloat(a.monto)||0)-sub);
                         return(
                           <div key={a.realIdx} style={{display:"flex",alignItems:"flex-start",gap:10,padding:"10px 12px",background:yaFacturado?"#162a20":compForm.selected[a.realIdx]?"#162032":"var(--bg-card)",borderTop:i>0?"1px solid var(--border)":"none",opacity:yaFacturado?0.6:1}}>
                             {yaFacturado
@@ -6344,11 +6347,11 @@ function App() {
                             <div style={{flex:1}}>
                               <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
                                 <span style={{fontSize:12,color:"var(--text-sec)"}}>{a.fecha}</span>
-                                <span style={{fontWeight:700,fontSize:13,color:yaFacturado?"#16a34a":"var(--text-main)"}}>{fmt(parseFloat(a.monto)||0)}</span>
+                                <span style={{fontWeight:700,fontSize:13,color:yaFacturado?"#16a34a":"var(--text-main)"}}>{fmtCentavos(parseFloat(a.monto)||0)}</span>
                               </div>
                               <div style={{display:"flex",gap:12,marginTop:3,fontSize:10,color:"var(--text-tertiary)"}}>
-                                <span>Subtotal: {fmt(sub)}</span>
-                                <span>IVA: {fmt(iv)}</span>
+                                <span>Subtotal: {fmtCentavos(sub)}</span>
+                                <span>IVA: {fmtCentavos(iv)}</span>
                               </div>
                             </div>
                             <span style={{fontSize:10,fontWeight:700,color:yaFacturado?"#34D399":a._epago.estatus==="parcial"?"#FBBF24":"#FB923C",background:yaFacturado?"rgba(16,185,129,0.15)":a._epago.estatus==="parcial"?"rgba(245,158,11,0.15)":"rgba(249,115,22,0.15)",borderRadius:4,padding:"2px 6px",whiteSpace:"nowrap",marginTop:2}}>{yaFacturado?"Ya facturado":a._epago.estatus==="parcial"?"🟡 Parcial":"🟠 Pendiente"}</span>
@@ -6364,9 +6367,9 @@ function App() {
               {formOk&&(
                 <div style={{background:"var(--bg-card-alt)",borderRadius:8,padding:"10px 14px",marginBottom:12,fontSize:12}}>
                   <div style={{fontWeight:700,color:"var(--text-sec)",fontSize:10,textTransform:"uppercase",letterSpacing:.6,marginBottom:6}}>{selIndices.length} anticipo{selIndices.length>1?"s":""} seleccionado{selIndices.length>1?"s":""}</div>
-                  <div style={{display:"flex",justifyContent:"space-between",marginBottom:3}}><span style={{color:"var(--text-tertiary)"}}>Subtotal</span><span style={{fontWeight:600}}>{fmt(subtotal)}</span></div>
-                  <div style={{display:"flex",justifyContent:"space-between",marginBottom:3}}><span style={{color:"var(--text-tertiary)"}}>IVA 16%</span><span style={{fontWeight:600}}>{fmt(iva)}</span></div>
-                  <div style={{display:"flex",justifyContent:"space-between",borderTop:"1px solid var(--border)",paddingTop:6,marginTop:4}}><span style={{fontWeight:700,color:"var(--accent)"}}>Total</span><span style={{fontWeight:800,color:"var(--accent)",fontSize:14}}>{fmt(total)}</span></div>
+                  <div style={{display:"flex",justifyContent:"space-between",marginBottom:3}}><span style={{color:"var(--text-tertiary)"}}>Subtotal</span><span style={{fontWeight:600}}>{fmtCentavos(subtotal)}</span></div>
+                  <div style={{display:"flex",justifyContent:"space-between",marginBottom:3}}><span style={{color:"var(--text-tertiary)"}}>IVA 16%</span><span style={{fontWeight:600}}>{fmtCentavos(iva)}</span></div>
+                  <div style={{display:"flex",justifyContent:"space-between",borderTop:"1px solid var(--border)",paddingTop:6,marginTop:4}}><span style={{fontWeight:700,color:"var(--accent)"}}>Total</span><span style={{fontWeight:800,color:"var(--accent)",fontSize:14}}>{fmtCentavos(total)}</span></div>
                 </div>
               )}
 
@@ -6402,18 +6405,18 @@ function App() {
                     {pagosSel.map((a,i)=>(
                       <div key={i} style={{display:"grid",gridTemplateColumns:"1fr auto",padding:"6px 10px",fontSize:12,borderTop:"1px solid #e2e8f0",gap:16,background:i%2?"#f8fafc":"white"}}>
                         <div style={{color:"#475569"}}>{a.fecha}</div>
-                        <div style={{textAlign:"right",fontWeight:600,minWidth:110,color:"#1e293b"}}>{fmt(parseFloat(a.monto)||0)}</div>
+                        <div style={{textAlign:"right",fontWeight:600,minWidth:110,color:"#1e293b"}}>{fmtCentavos(parseFloat(a.monto)||0)}</div>
                       </div>
                     ))}
                   </div>
                   <div style={{padding:"4px 20px 14px"}}>
                     {tons>0&&<div style={{display:"flex",justifyContent:"space-between",padding:"5px 0",borderTop:"1px solid #e2e8f0",fontSize:12}}><span style={{color:"#64748b"}}>Toneladas</span><span style={{fontWeight:600,color:"#1e293b"}}>{tons.toFixed(5)} ton</span></div>}
-                    {precioTon>0&&<div style={{display:"flex",justifyContent:"space-between",padding:"5px 0",borderTop:"1px solid #e2e8f0",fontSize:12}}><span style={{color:"#64748b"}}>Precio / ton</span><span style={{fontWeight:600,color:"#1e293b"}}>{fmt(precioTon)}</span></div>}
-                    <div style={{display:"flex",justifyContent:"space-between",padding:"5px 0",borderTop:"1px solid #e2e8f0",fontSize:12}}><span style={{color:"#64748b"}}>Subtotal</span><span style={{fontWeight:600,color:"#1e293b"}}>{fmt(subtotal)}</span></div>
-                    <div style={{display:"flex",justifyContent:"space-between",padding:"5px 0",borderTop:"1px solid #e2e8f0",fontSize:12}}><span style={{color:"#64748b"}}>IVA 16%</span><span style={{fontWeight:600,color:"#1e293b"}}>{fmt(iva)}</span></div>
+                    {precioTon>0&&<div style={{display:"flex",justifyContent:"space-between",padding:"5px 0",borderTop:"1px solid #e2e8f0",fontSize:12}}><span style={{color:"#64748b"}}>Precio / ton</span><span style={{fontWeight:600,color:"#1e293b"}}>{fmtCentavos(precioTon)}</span></div>}
+                    <div style={{display:"flex",justifyContent:"space-between",padding:"5px 0",borderTop:"1px solid #e2e8f0",fontSize:12}}><span style={{color:"#64748b"}}>Subtotal</span><span style={{fontWeight:600,color:"#1e293b"}}>{fmtCentavos(subtotal)}</span></div>
+                    <div style={{display:"flex",justifyContent:"space-between",padding:"5px 0",borderTop:"1px solid #e2e8f0",fontSize:12}}><span style={{color:"#64748b"}}>IVA 16%</span><span style={{fontWeight:600,color:"#1e293b"}}>{fmtCentavos(iva)}</span></div>
                     <div style={{display:"flex",justifyContent:"space-between",padding:"10px 0 4px",borderTop:"2px solid #10B981",marginTop:4,fontSize:15}}>
                       <span style={{fontWeight:700,color:"#10B981"}}>Total</span>
-                      <span style={{fontWeight:900,color:"#10B981",fontSize:17}}>{fmt(total)}</span>
+                      <span style={{fontWeight:900,color:"#10B981",fontSize:17}}>{fmtCentavos(total)}</span>
                     </div>
                   </div>
                   <div style={{background:"#f1f5f9",padding:"8px 20px",borderTop:"1px solid #e2e8f0"}}>
